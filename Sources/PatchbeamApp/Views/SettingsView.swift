@@ -25,6 +25,7 @@ private struct GeneralSettings: View {
     @AppStorage("hoverToGlance") private var hoverToGlance = true
     @AppStorage("reduceMotionOverride") private var reduceMotion = false
     @AppStorage("editorBundleID") private var editor = ""
+    @State private var loginItem = LoginItem()
 
     var body: some View {
         Form {
@@ -42,9 +43,17 @@ private struct GeneralSettings: View {
                     Text(e.name).tag(EditorLauncher.known.first { $0.name == e.name }?.bundleID ?? "")
                 }
             }
-            LabeledContent("Start at login") { Text("Off. Patchbeam doesn't install a login item.").foregroundStyle(.secondary) }
+            Toggle("Start at login", isOn: Binding(get: { loginItem.isOn }, set: { loginItem.set($0) }))
+            if let note = loginItem.note {
+                HStack {
+                    Text(note).font(.caption).foregroundStyle(.orange)
+                    Button("Open Login Items") { loginItem.openSystemSettings() }.controlSize(.small)
+                }
+            }
         }
         .formStyle(.grouped)
+        .onAppear { loginItem.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in loginItem.refresh() }
     }
 }
 
