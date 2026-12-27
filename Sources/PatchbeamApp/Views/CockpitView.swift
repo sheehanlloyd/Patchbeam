@@ -118,6 +118,14 @@ struct FocusCard: View {
             if style.isLive || capsule.status == .awaitingApproval {
                 BeamRail(phase: lastEvent?.phase, live: style.isLive, color: style.color)
                 if let lastEvent { Text(lastEvent.summary).font(.system(size: 11.5)).foregroundStyle(Theme.text).lineLimit(1) }
+                if capsule.status == .running {
+                    TimelineView(.periodic(from: .now, by: 15)) { context in
+                        if let minutes = QuietAgent.minutes(status: capsule.status, lastEventAt: lastEvent?.timestamp, now: context.date) {
+                            Label(QuietAgent.message(minutes: minutes), systemImage: "clock.badge.questionmark")
+                                .font(.system(size: 11)).foregroundStyle(Theme.warning).lineLimit(2)
+                        }
+                    }
+                }
             }
             HStack(spacing: 6) {
                 Group {
