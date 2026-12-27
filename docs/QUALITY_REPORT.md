@@ -58,7 +58,7 @@ Generated from executed commands on 2026-11-12. Each line is one of three things
 | Verification keeps exit code, logs, fingerprint | **Passed** | `VerificationRunnerTests` (exit 0/1, signal 9, timeout, unapproved, missing tool, escape), proof cards |
 | Diff review, open in editor, safe apply, discard | **Passed (apply/discard/diff) / Not tested (open in editor)** | Apply preconditions tested. "Open in Editor" not exercised (would launch the user's editor). |
 | No silent mutations, commits, pushes, bypass | **Passed** | `journeyA…` asserts HEAD unchanged and nothing staged; hooks disabled (`repositoryHooksNeverRun`, plus manual proof that a hook runs without the flag) |
-| Restart/recovery and retention | **Passed** | `journeyE_restartMarksInterruptedAndPreservesWorktree`; Delete All Local History implemented |
+| Restart/recovery and retention | **Passed** | `journeyE_restartMarksInterruptedAndPreservesWorktree`; `retentionRemovesOnlyOldFinishedRepairs`, `retentionKeepsUnreviewedWork`; Delete All Local History implemented |
 
 ### Verification
 | Requirement | Verdict | Evidence |

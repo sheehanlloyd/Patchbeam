@@ -544,6 +544,24 @@ public actor RepairOrchestrator {
         publish(.removed(id))
     }
 
+    /// Statuses that retention may clear. Anything still waiting on the user is left out.
+    static let expirable: Set<CapsuleStatus> = [.applied, .discarded, .cancelled, .failed]
+
+    /// Deletes finished repairs last touched more than `days` ago, with their logs and patches.
+    /// A repair whose worktree still exists is kept, because it may hold edits nobody has applied.
+    /// Zero or less means keep everything.
+    @discardableResult
+    public func removeExpired(olderThanDays days: Int, now: Date = Date()) async -> [UUID] {
+        guard days > 0 else { return [] }
+        let cutoff = now.addingTimeInterval(-Double(days) * 86_400)
+        var removed: [UUID] = []
+        for c in cache.values where Self.expirable.contains(c.status) && c.updatedAt < cutoff && tasks[c.id] == nil {
+            // deleteRecord refuses while the worktree is on disk.
+            do { try await deleteRecord(c.id); removed.append(c.id) } catch { continue }
+        }
+        return removed
+    }
+
     /// Journey E: nothing is live right after launch, so active capsules can't be proven
     /// running. Mark them interrupted, keep their worktree, and never claim success.
     @discardableResult
