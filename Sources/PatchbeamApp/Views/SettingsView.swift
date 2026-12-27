@@ -165,6 +165,7 @@ private struct ProjectSettings: View {
 
 private struct PrivacySettings: View {
     var model: AppModel
+    @AppStorage("retentionDays") private var retentionDays = 0
 
     var body: some View {
         Form {
@@ -184,7 +185,15 @@ private struct PrivacySettings: View {
                 LabeledContent("Clipboard", value: "Read only when you click Paste")
                 LabeledContent("Repositories", value: "Only folders you choose")
             }
-            Section {
+            Section("History") {
+                Picker("Keep finished repairs", selection: $retentionDays) {
+                    Text("Forever").tag(0)
+                    Text("7 days").tag(7)
+                    Text("30 days").tag(30)
+                    Text("90 days").tag(90)
+                }
+                Text("Older repairs are deleted when Patchbeam starts, with their logs and saved patch (the one Undo uses). Repairs waiting for review, or with a worktree still on disk, are always kept.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Button("Delete All Local History…", role: .destructive) {
                     model.pendingConfirmation = AppModel.Confirmation(kind: .deleteAll, capsuleID: nil)
                     model.open(.expanded)

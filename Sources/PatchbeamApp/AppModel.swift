@@ -104,6 +104,7 @@ final class AppModel {
                 for await update in stream { self?.apply(update) }
             }
             await o.reconcileOnLaunch()
+            await o.removeExpired(olderThanDays: UserDefaults.standard.integer(forKey: "retentionDays"))
             capsules = await o.allCapsules()
             descriptors = await o.providerDescriptors()
             for c in capsules.prefix(20) { await loadDetails(c.id) }

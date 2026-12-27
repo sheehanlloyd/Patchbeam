@@ -229,6 +229,37 @@ struct GoldenPathTests {
         await e.orchestrator.waitUntilIdle(c.id)
     }
 
+    @Test func retentionRemovesOnlyOldFinishedRepairs() async throws {
+        let e = try await env()
+        let c = try await e.orchestrator.createCapsule(draft(e))
+        try await e.orchestrator.start(c.id)
+        await e.orchestrator.waitUntilIdle(c.id)
+        _ = try await e.orchestrator.apply(c.id)
+        let later = Date().addingTimeInterval(31 * 86_400)
+
+        #expect(await e.orchestrator.removeExpired(olderThanDays: 30, now: later).isEmpty, "the worktree still exists")
+        try await e.orchestrator.cleanUpWorktree(c.id)
+        #expect(await e.orchestrator.removeExpired(olderThanDays: 0, now: later).isEmpty, "0 keeps everything")
+        #expect(await e.orchestrator.removeExpired(olderThanDays: 30).isEmpty, "not old enough yet")
+
+        #expect(await e.orchestrator.removeExpired(olderThanDays: 30, now: later) == [c.id])
+        #expect(try await e.orchestrator.store.capsule(c.id) == nil)
+        #expect(!FileManager.default.fileExists(atPath: e.paths.capsuleDirectory(c.id).path))
+        #expect(try await unittestExit(e.repo) == 0, "the applied fix in the user's repo is untouched")
+    }
+
+    @Test func retentionKeepsUnreviewedWork() async throws {
+        let e = try await env()
+        let c = try await e.orchestrator.createCapsule(draft(e))
+        try await e.orchestrator.start(c.id)
+        await e.orchestrator.waitUntilIdle(c.id)
+        let later = Date().addingTimeInterval(365 * 86_400)
+        #expect(await e.orchestrator.removeExpired(olderThanDays: 7, now: later).isEmpty)
+        let now = try #require(await e.orchestrator.capsule(c.id))
+        #expect(now.status == .reviewReadyVerified)
+        #expect(FileManager.default.fileExists(atPath: now.worktreePath ?? ""))
+    }
+
     @Test func dirtySourceIsWarnedAndUntouched() async throws {
         let e = try await env()
         try Data("# my local wip\n".utf8).write(to: e.repo.appendingPathComponent("test_calculator.py"), options: .atomic)
