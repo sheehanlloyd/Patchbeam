@@ -28,15 +28,17 @@ struct NotchRootView: View {
                                 bottomRadius: layout.presentation == .dormant ? (notchMode ? 10 : 13) : (expandedish ? Theme.panelRadius : 18))
         ZStack(alignment: .top) {
             shape.fill(Color.black)
-            if !notchMode {
+            if !notchMode || (layout.highContrast && layout.presentation != .dormant) {
                 // Floating capsule on non-notched displays: no fake camera cutout, subtle edge.
-                shape.stroke(Theme.separator.opacity(0.8), lineWidth: 0.5)
+                // With more contrast, the open panel gets the same edge on every display.
+                shape.stroke(Theme.separator.opacity(0.8), lineWidth: Theme.edgeWidth)
             }
             content
                 .padding(.top, layout.presentation == .dormant ? 0 : topInset)
                 .padding(.horizontal, notchMode ? 10 : 0)
                 .transition(.opacity)
                 .id(layout.presentation)
+                .id(layout.highContrast)  // redraw with the new colors
         }
         .clipShape(shape)
         .shadow(color: .black.opacity(layout.presentation == .dormant ? 0 : 0.45), radius: 14, y: 6)

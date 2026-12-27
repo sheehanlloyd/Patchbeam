@@ -114,7 +114,7 @@ struct ChangesView: View {
                     }
                 }
                 .background(RoundedRectangle(cornerRadius: 10).fill(Theme.background))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.separator.opacity(0.6), lineWidth: 0.5))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.separator.opacity(0.6), lineWidth: Theme.edgeWidth))
                 if let diff, diff.lines.count > Self.maxLines {
                     Button("Diff has \(diff.lines.count) lines — open the full diff file") {
                         NSWorkspace.shared.open(URL(fileURLWithPath: patch.diffPath))
@@ -295,7 +295,7 @@ struct ProofCard: View {
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: Theme.innerRadius, style: .continuous).fill(Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: Theme.innerRadius, style: .continuous).strokeBorder(tint.opacity(0.3), lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: Theme.innerRadius, style: .continuous).strokeBorder(tint.opacity(0.3), lineWidth: Theme.edgeWidth))
         .onHover { hovering = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(record.kind == .baseline ? "Baseline" : "Patch") check: \(record.headline), exit code \(record.exitCode.map(String.init) ?? "none")")

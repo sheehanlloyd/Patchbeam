@@ -24,6 +24,7 @@ private struct GeneralSettings: View {
     var model: AppModel
     @AppStorage("hoverToGlance") private var hoverToGlance = true
     @AppStorage("reduceMotionOverride") private var reduceMotion = false
+    @AppStorage("increaseContrastOverride") private var increaseContrast = false
     @AppStorage("editorBundleID") private var editor = ""
     @State private var loginItem = LoginItem()
 
@@ -37,6 +38,7 @@ private struct GeneralSettings: View {
             }
             Toggle("Hover over the notch to glance (≈200 ms dwell)", isOn: $hoverToGlance)
             Toggle("Reduce motion in Patchbeam (in addition to the system setting)", isOn: $reduceMotion)
+            Toggle("Increase contrast in Patchbeam (in addition to the system setting)", isOn: $increaseContrast)
             Picker("Open in editor", selection: $editor) {
                 Text("First installed (Cursor, VS Code, Zed, Xcode) or Finder").tag("")
                 ForEach(EditorLauncher.installed(), id: \.name) { e in

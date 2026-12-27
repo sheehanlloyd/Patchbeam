@@ -8,10 +8,18 @@ enum Theme {
     static let background = Color(hex: 0x0D1016)
     static let surface = Color(hex: 0x171C26)
     static let surfaceRaised = Color(hex: 0x1E2430)
-    static let separator = Color(hex: 0x303846)
     static let text = Color(hex: 0xF5F7FB)
-    static let textSecondary = Color(hex: 0xA8B2C4)
-    static let textSubdued = Color(hex: 0x758298)
+    // Lines and quieter text get brighter when the user asks for more contrast.
+    static var separator: Color { Color(hex: highContrast ? 0xA3AFC4 : 0x303846) }
+    static var textSecondary: Color { Color(hex: highContrast ? 0xDCE2EE : 0xA8B2C4) }
+    static var textSubdued: Color { Color(hex: highContrast ? 0xC2CBDB : 0x758298) }
+    /// Edges of cards and buttons: a hairline normally, a full point with more contrast.
+    static var edgeWidth: CGFloat { highContrast ? 1 : 0.5 }
+
+    /// The system's Increase Contrast setting, or Patchbeam's own switch.
+    static var highContrast: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast || UserDefaults.standard.bool(forKey: "increaseContrastOverride")
+    }
     static let accent = Color(hex: 0x8C93FF)
     static let accentBlue = Color(hex: 0x5C8DFF)
     static let executing = Color(hex: 0x79B5FF)
@@ -180,7 +188,7 @@ struct Chip: View {
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
         .background(SwiftUI.Capsule().fill(tint.opacity(0.12)))
-        .overlay(SwiftUI.Capsule().strokeBorder(tint.opacity(0.18), lineWidth: 0.5))
+        .overlay(SwiftUI.Capsule().strokeBorder(tint.opacity(0.18), lineWidth: Theme.edgeWidth))
     }
 }
 
@@ -203,7 +211,7 @@ struct PanelButtonStyle: ButtonStyle {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(background(configuration.isPressed)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(border, lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(border, lineWidth: Theme.edgeWidth))
             .contentShape(Rectangle())
     }
 
