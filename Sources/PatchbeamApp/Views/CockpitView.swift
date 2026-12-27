@@ -150,7 +150,7 @@ struct FocusCard: View {
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: Theme.innerRadius, style: .continuous).fill(Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: Theme.innerRadius, style: .continuous).strokeBorder(Theme.separator.opacity(0.6), lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: Theme.innerRadius, style: .continuous).strokeBorder(Theme.separator.opacity(0.6), lineWidth: Theme.edgeWidth))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(style.isLive ? "Running repair for" : "Repair for") \(capsule.repoDisplayName): \(style.label). \(capsule.title)")
     }
@@ -203,7 +203,7 @@ struct ApprovalCard: View {
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: Theme.innerRadius, style: .continuous).fill(Theme.warning.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: Theme.innerRadius, style: .continuous).strokeBorder(Theme.warning.opacity(0.35), lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: Theme.innerRadius, style: .continuous).strokeBorder(Theme.warning.opacity(0.35), lineWidth: Theme.edgeWidth))
     }
 }
 
@@ -307,7 +307,7 @@ struct MessageBanner: View {
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Theme.surfaceRaised))
-            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder((m.isError ? Theme.failed : Theme.ready).opacity(0.35), lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder((m.isError ? Theme.failed : Theme.ready).opacity(0.35), lineWidth: Theme.edgeWidth))
             .padding(.horizontal, 14)
             .transition(.opacity)
             .accessibilityElement(children: .combine)
@@ -336,7 +336,7 @@ struct ConfirmationOverlay: View {
                 .padding(14)
                 .frame(maxWidth: 400)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.surface))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.separator, lineWidth: 0.5))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.separator, lineWidth: Theme.edgeWidth))
             }
         }
     }

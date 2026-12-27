@@ -75,6 +75,9 @@ final class NotchPanelController {
         observers.append(nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.relayout(animated: false) }
         })
+        observers.append(wnc.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateContrast() }
+        })
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             observers.append(wnc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.relayout(animated: false) }
@@ -83,10 +86,15 @@ final class NotchPanelController {
         observers.append(nc.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                self.updateContrast()
                 let pref = UserDefaults.standard.string(forKey: "preferredScreenID")
                 if pref != self.screen?.id, NSScreen.screens.contains(where: { String($0.displayID) == pref }) { self.relayout(animated: false) }
             }
         })
+    }
+
+    private func updateContrast() {
+        if layout.highContrast != Theme.highContrast { layout.highContrast = Theme.highContrast }
     }
 
     /// Recompute geometry for the chosen display. If the preferred display was unplugged, the
@@ -156,6 +164,7 @@ final class PanelLayoutState {
     var geometry: NotchGeometry?
     var shapeSize: CGSize = .zero
     var presentation: PanelPresentation = .dormant
+    var highContrast = Theme.highContrast
 
     var reduceMotion: Bool {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || UserDefaults.standard.bool(forKey: "reduceMotionOverride")
