@@ -116,7 +116,7 @@ Use `./scripts/build.sh debug` for `build/Debug/Patchbeam.app`. Set `PATCHBEAM_H
 
 | Shortcut | Action |
 |---|---|
-| <kbd>⌃⌥Space</kbd> | Open/close Patchbeam (global; conflicts are reported in Settings → General) |
+| <kbd>⌃⌥Space</kbd> | Open/close Patchbeam (global; change it in Settings → General) |
 | <kbd>⌘↩</kbd> | Primary action (Start Repair, Apply…, Retry) |
 | <kbd>⌘.</kbd> | Stop the running agent |
 | <kbd>⌘1</kbd> / <kbd>⌘2</kbd> / <kbd>⌘3</kbd> | Activity / Changes / Proof |
@@ -124,7 +124,7 @@ Use `./scripts/build.sh debug` for `build/Debug/Patchbeam.app`. Set `PATCHBEAM_H
 | <kbd>⇧⌘V</kbd> | Paste the clipboard into Intake |
 | <kbd>Esc</kbd> | Close the frontmost transient thing (confirmation, message, intake, panel). It never stops an agent. |
 
-Drag and drop has a keyboard alternative (**Paste**, **Choose Log…**). If another app already uses <kbd>⌃⌥Space</kbd>, Settings → General says so, and the menu bar item opens Patchbeam instead.
+Drag and drop has a keyboard alternative (**Paste**, **Choose Log…**). If macOS or another app already uses the shortcut, Settings → General says so and you can pick another there. The menu bar item always works.
 
 ## Privacy and safety
 

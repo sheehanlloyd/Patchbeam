@@ -24,25 +24,23 @@ extension NSScreen {
 }
 
 /// Global hotkey via Carbon `RegisterEventHotKey`, a public API that needs no Accessibility
-/// or Input Monitoring permission. Default ⌃⌥Space.
+/// or Input Monitoring permission. Default ⌃⌥Space; the user can change it in Settings.
 @MainActor
 final class GlobalHotKey {
     private var ref: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private static var action: (@MainActor () -> Void)?
 
-    struct Combo: Equatable {
-        var keyCode: UInt32
-        var modifiers: UInt32
-        static let controlOptionSpace = Combo(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey))
-        var display: String { "⌃⌥Space" }
-    }
-
-    private(set) var registeredCombo: Combo?
     private(set) var lastError: String?
 
-    func register(_ combo: Combo = .controlOptionSpace, action: @escaping @MainActor () -> Void) {
+    /// Returns false, with `lastError` set, when the keys are already taken.
+    @discardableResult
+    func register(_ combo: ShortcutCombo, action: @escaping @MainActor () -> Void) -> Bool {
         unregister()
+        if Self.isUsedBySystem(combo) {
+            lastError = "macOS already uses \(combo.display). Choose another shortcut, or use the menu bar item."
+            return false
+        }
         GlobalHotKey.action = action
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
@@ -50,15 +48,15 @@ final class GlobalHotKey {
             return noErr
         }, 1, &spec, nil, &handler)
         let id = EventHotKeyID(signature: OSType(0x5042_4D4B), id: 1)  // 'PBMK'
-        let status = RegisterEventHotKey(combo.keyCode, combo.modifiers, id, GetApplicationEventTarget(), 0, &ref)
-        if status == noErr {
-            registeredCombo = combo
-            lastError = nil
-        } else {
+        let status = RegisterEventHotKey(combo.keyCode, combo.modifiers.carbon, id, GetApplicationEventTarget(), 0, &ref)
+        guard status == noErr else {
             // e.g. eventHotKeyExistsErr when another app owns the shortcut (conflict check).
-            registeredCombo = nil
-            lastError = "⌃⌥Space is already used by another app (error \(status)). Use the menu bar item instead."
+            unregister()
+            lastError = "\(combo.display) is already used by another app (error \(status)). Choose another shortcut, or use the menu bar item."
+            return false
         }
+        lastError = nil
+        return true
     }
 
     func unregister() {
@@ -66,5 +64,35 @@ final class GlobalHotKey {
         if let handler { RemoveEventHandler(handler) }
         ref = nil
         handler = nil
+    }
+
+    /// Shortcuts enabled in System Settings → Keyboard (Spotlight, input sources, …).
+    private static func isUsedBySystem(_ combo: ShortcutCombo) -> Bool {
+        var list: Unmanaged<CFArray>?
+        guard CopySymbolicHotKeys(&list) == noErr, let keys = list?.takeRetainedValue() as? [[String: Any]] else { return false }
+        return keys.contains { key in
+            (key[kHISymbolicHotKeyEnabled as String] as? Bool) == true
+                && (key[kHISymbolicHotKeyCode as String] as? NSNumber)?.uint32Value == combo.keyCode
+                && (key[kHISymbolicHotKeyModifiers as String] as? NSNumber)?.uint32Value == combo.modifiers.carbon
+        }
+    }
+}
+
+extension ShortcutCombo.Modifiers {
+    init(_ flags: NSEvent.ModifierFlags) {
+        self = []
+        if flags.contains(.control) { insert(.control) }
+        if flags.contains(.option) { insert(.option) }
+        if flags.contains(.shift) { insert(.shift) }
+        if flags.contains(.command) { insert(.command) }
+    }
+
+    var carbon: UInt32 {
+        var m = 0
+        if contains(.control) { m |= controlKey }
+        if contains(.option) { m |= optionKey }
+        if contains(.shift) { m |= shiftKey }
+        if contains(.command) { m |= cmdKey }
+        return UInt32(m)
     }
 }

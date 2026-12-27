@@ -66,6 +66,7 @@ final class AppModel {
     var isBusy = false
     var startupError: String?
     var hotKeyStatus: String?
+    var shortcut = ShortcutCombo.load(from: .standard)
     var pendingConfirmation: Confirmation?
 
     struct Confirmation: Identifiable {

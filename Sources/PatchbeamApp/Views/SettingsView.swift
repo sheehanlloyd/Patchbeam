@@ -30,7 +30,7 @@ private struct GeneralSettings: View {
         Form {
             LabeledContent("Global shortcut") {
                 VStack(alignment: .leading) {
-                    Text("⌃⌥Space").font(.system(.body, design: .monospaced))
+                    ShortcutRecorder(model: model)
                     if let err = model.hotKeyStatus { Text(err).font(.caption).foregroundStyle(.orange) }
                 }
             }
@@ -45,6 +45,48 @@ private struct GeneralSettings: View {
             LabeledContent("Start at login") { Text("Off. Patchbeam doesn't install a login item.").foregroundStyle(.secondary) }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Click Change…, then press the new keys. Esc cancels.
+private struct ShortcutRecorder: View {
+    var model: AppModel
+    @State private var monitor: Any?
+
+    var body: some View {
+        HStack {
+            Text(monitor == nil ? model.shortcut.display : "Press new keys…").font(.system(.body, design: .monospaced))
+            Button(monitor == nil ? "Change…" : "Cancel") { monitor == nil ? start() : cancel() }
+                .accessibilityLabel(monitor == nil ? "Change global shortcut" : "Cancel changing shortcut")
+            if monitor == nil, model.shortcut != .standard {
+                Button("Reset") { AppDelegate.shared?.changeShortcut(to: .standard) }.accessibilityLabel("Reset global shortcut")
+            }
+        }
+        .onDisappear { if monitor != nil { cancel() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in if monitor != nil { cancel() } }
+    }
+
+    private func start() {
+        AppDelegate.shared?.pauseShortcut()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let modifiers = ShortcutCombo.Modifiers(event.modifierFlags)
+            if event.keyCode == 53, modifiers.isEmpty { cancel(); return nil }
+            stop()
+            AppDelegate.shared?.changeShortcut(to: ShortcutCombo(
+                keyCode: UInt32(event.keyCode), modifiers: modifiers,
+                keyLabel: ShortcutCombo.label(keyCode: UInt32(event.keyCode), characters: event.charactersIgnoringModifiers)))
+            return nil
+        }
+    }
+
+    private func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    private func cancel() {
+        stop()
+        AppDelegate.shared?.resumeShortcut()
     }
 }
 

@@ -162,7 +162,7 @@ struct GlanceView: View {
                     PatchbeamGlyph(size: 14)
                     Text("What broke?").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.textSecondary)
                     Spacer()
-                    Text("⌃⌥Space").font(Theme.mono(10.5)).foregroundStyle(Theme.textSubdued)
+                    Text(model.shortcut.display).font(Theme.mono(10.5)).foregroundStyle(Theme.textSubdued)
                 }
                 .padding(.horizontal, 14)
             }

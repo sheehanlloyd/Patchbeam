@@ -23,8 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             FileHandle.standardError.write(Data(String(format: "timing: panel-visible %.0f ms after main\n", Date().timeIntervalSince(processStart) * 1000).utf8))
         }
         installStatusItem()
-        hotKey.register { [weak self] in self?.model.toggleFromHotKey() }
-        model.hotKeyStatus = hotKey.lastError
+        resumeShortcut()
         Task {
             await model.bootstrap()
             if !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") || ProcessInfo.processInfo.arguments.contains("--onboarding") {
@@ -56,6 +55,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotKey.unregister()
     }
 
+    // MARK: Global shortcut
+
+    /// Released while Settings records a new one, so pressing the current keys doesn't open the panel.
+    func pauseShortcut() { hotKey.unregister() }
+
+    func resumeShortcut() {
+        hotKey.register(model.shortcut) { [weak self] in self?.model.toggleFromHotKey() }
+        model.hotKeyStatus = hotKey.lastError
+    }
+
+    /// Switches to `combo`. If it's taken, the previous shortcut stays in place and the reason is shown.
+    func changeShortcut(to combo: ShortcutCombo) {
+        if let problem = combo.problem {
+            resumeShortcut()
+            model.hotKeyStatus = problem
+            return
+        }
+        if hotKey.register(combo, action: { [weak self] in self?.model.toggleFromHotKey() }) {
+            model.shortcut = combo
+            model.hotKeyStatus = nil
+            combo.save(to: .standard)
+        } else {
+            let reason = hotKey.lastError
+            resumeShortcut()
+            model.hotKeyStatus = reason
+        }
+    }
+
     // MARK: Status item
 
     private func installStatusItem() {
@@ -64,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.button?.setAccessibilityLabel("Patchbeam")
         let menu = NSMenu()
         menu.delegate = self
-        menu.addItem(withTitle: "New Repair…", action: #selector(newRepair), keyEquivalent: " ").keyEquivalentModifierMask = [.control, .option]
+        menu.addItem(withTitle: "New Repair…", action: #selector(newRepair), keyEquivalent: "")
         menu.addItem(withTitle: "Open Cockpit", action: #selector(openCockpit), keyEquivalent: "")
         menu.addItem(withTitle: "Try the Demo Repair (no model)", action: #selector(runDemo), keyEquivalent: "")
         menu.addItem(.separator())
@@ -84,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         hideItem?.state = (panel?.hidden ?? false) ? .on : .off
+        menu.items.first?.title = model.hotKeyStatus == nil ? "New Repair… (\(model.shortcut.display))" : "New Repair…"
     }
 
     @objc private func newRepair() { panel?.hidden = false; model.beginIntake() }

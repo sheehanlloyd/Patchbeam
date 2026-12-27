@@ -109,7 +109,7 @@ Generated from executed commands on 2026-11-12. Each line is one of three things
 4. **Unsigned preview.** Gatekeeper rejects the DMG app until you choose Control-click → Open. Without Developer ID credentials there's no notarized build.
 5. **No XCUITest suite.** GUI coverage comes from the model-driven `--autodemo` plus frame review. Pointer, VoiceOver, Increase Contrast, full-screen/Spaces and external displays need the manual checks in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 6. **Media shows the app's panel, not the desktop.** Physical fit is evidenced numerically.
-7. The global shortcut is fixed at ⌃⌥Space. Conflicts are detected and reported, but it can't be rebound yet.
+7. The global shortcut can be changed in Settings → General. The rules and storage are unit-tested; recording new keys in the Settings window hasn't been tried by hand.
 8. One repair runs at a time (by design in v1). P1/P2 features (terminal helper, OCR, CI import, parallel agents) aren't built.
 
 ## Release-readiness verdict
