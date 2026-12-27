@@ -67,7 +67,7 @@ struct OnboardingView: View {
                  : "No camera notch detected, so Patchbeam shows a small floating capsule below the menu bar instead.")
                 .foregroundStyle(Theme.textSecondary)
             VStack(alignment: .leading, spacing: 6) {
-                shortcut("⌃⌥Space", "Open or close Patchbeam")
+                shortcut(model.shortcut.display, "Open or close Patchbeam")
                 shortcut("Hover", "Glance at the current repair")
                 shortcut("Drop a .log", "Onto the notch to start a repair")
                 shortcut("⌘↩", "Primary action · ⌘. Stop · ⌘1/2/3 tabs · Esc close")
