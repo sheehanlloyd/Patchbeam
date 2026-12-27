@@ -41,6 +41,23 @@ Generated from executed commands on 2026-11-12. Each line is one of three things
 8. Intermittent codesign failure when Finder/LaunchServices touched the registered app in `build/`. The bundle is now signed in a private temp dir.
 9. In the first live run, the agent's full final message appeared twice (as `message` and as the `completed` summary). The completed event is now a short summary.
 
+### Follow-up run, 2026-12-27
+
+Same Mac (Apple M4 Pro, macOS 26.5.1), on the `finish-pending-work` branch.
+
+| Check | Result |
+|---|---|
+| `./scripts/test.sh` | **Passed:** 124 tests in 16 suites, 8.2 s |
+| `./scripts/fixture-demo.sh --headless`, all three scenarios | **Passed** |
+| 30 repeated headless repairs (10 per scenario, three sets at once, release build) | **30 of 30 passed.** Median 1.33 s fix, 2.20 s wrong fix then retry, 1.50 s approval |
+| `--autodemo` in the app, normal and with `increaseContrastOverride` on | **Passed:** both ended `applied`; intake and proof frames compared |
+| Changing the shortcut in the running app (called from code, not typed) | **Passed:** ⌥⌘Space refused as used by macOS and the old keys kept; ⌃⌥⌘P accepted |
+| Panel visible after `main`, 5 launches | 63, 64, 67, 68, 107 ms |
+| Idle for 40 s | about 0.01 s CPU time, 56 MB RSS |
+| `./scripts/record-demo.sh` | **Passed:** new 52.8 s video and 9.2 s hero GIF, ended `applied`; sampled frames reviewed |
+
+**Not tested:** recording keys by hand in Settings, turning on start at login, the three-minute notice appearing on screen (its timing rule is unit-tested), and the system-wide Increase Contrast setting. The live Claude Code clip is still the one from 2026-11-12.
+
 ## Requirement verdicts (PRD §25)
 
 ### Core product
@@ -95,10 +112,11 @@ Generated from executed commands on 2026-11-12. Each line is one of three things
 
 | File | Exists | Length / size | Review |
 |---|---|---|---|
-| `docs/media/Patchbeam-Demo.mp4` | yes | 53.1 s, 1920×1080, 1.1 MB | Sampled frames reviewed; captions come from recorded state |
+| `docs/media/Patchbeam-Demo.mp4` | yes | 52.8 s (recorded again 2026-12-27), 1920×1080, 1.1 MB | Sampled frames reviewed; captions come from recorded state |
 | `docs/media/hero.gif` | yes | 9.2 s, 960×540, 0.5 MB | Labeled "5× speed" on every frame |
 | `docs/media/0*-*.png`, `10-applied.png` | yes | panel @2x | Reviewed |
 | `docs/media/geometry-evidence.log`, `autodemo.log`, `chapters.txt` | yes | text | No usernames or home paths |
+| `docs/media/agent-run.gif` | yes | 38.5 s, 860 px wide, 0.7 MB | Made from `Patchbeam-Agent-Run.mp4` at the same speed |
 | `docs/media/Patchbeam-Agent-Run.mp4` | yes | 38.5 s, 1920×1080 | Live Claude Code run in the app; stills `live-05-running.png`, `live-08-review-proof.png` reviewed |
 | Desktop-context recording (panel around the camera housing) | **no** | — | Blocked: Screen Recording permission not granted (`scripts/record-desktop.sh` ready) |
 

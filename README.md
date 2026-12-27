@@ -41,15 +41,35 @@ Patchbeam is a small native Mac app that lives in your MacBook's notch. Paste a 
 - **0:07** Intake: traceback, freshly generated fixture repo, DemoAgent, check approval
 - **0:12** Worktree created, baseline check **fails (exit 1)**, agent edits `calculator.py`
 - **0:16** Patchbeam runs the check: **exit 0**, *Selected checks passed*
-- **0:24** Changes: the Git diff
-- **0:29** Proof: after (exit 0, 3 passed) next to before (exit 1)
-- **0:35** Explicit apply confirmation → **0:39** applied to the working tree, nothing committed
-
-A second clip, [`Patchbeam-Agent-Run.mp4`](docs/media/Patchbeam-Agent-Run.mp4) (38 s, real time), shows the same flow with **real Claude Code 2.1.322** doing the edit. Patchbeam still runs the check itself.
-
-Every frame is Patchbeam's own panel window, rendered by the running app while it did the real work (real Git, real `python3 -m unittest`, real apply). Captions come from the app state recorded for each frame. The agent in the main video is the **scripted DemoAgent (no model)**. The agent clip is labeled as a live Claude Code run. Each video names its agent on every frame. How the media is made, and what it doesn't show, is in [ADR-0003](docs/adr/0003-self-rendered-media.md).
+- **0:23** Changes: the Git diff
+- **0:28** Proof: after (exit 0, 3 passed) next to before (exit 1)
+- **0:34** Explicit apply confirmation → **0:39** applied to the working tree, nothing committed
 
 <br clear="right">
+
+### With a real agent
+
+The same flow with **real Claude Code 2.1.322** doing the edit, in real time. Patchbeam still runs the check itself. Full quality: [`Patchbeam-Agent-Run.mp4`](docs/media/Patchbeam-Agent-Run.mp4) (38 s, recorded 12 November 2026).
+
+<p align="center">
+  <img src="docs/media/agent-run.gif" width="760" alt="Live Claude Code run in the Patchbeam panel, in real time: the check fails with exit 1, Claude Code edits calculator.py in a worktree, the check passes with exit 0, and the patch is applied.">
+</p>
+
+### How it holds up
+
+Measured on 27 December 2026 on a MacBook Pro (M4 Pro, macOS 26.5.1), release build. Each repair starts from a fresh broken repo and uses real Git and real tests with the scripted DemoAgent, so these times leave out any model.
+
+| Simulated repair | Passed | Median time | Range |
+|---|---|---|---|
+| Fix works first time | 10 of 10 | 1.33 s | 1.30–1.64 s |
+| First fix is wrong, one retry | 10 of 10 | 2.20 s | 2.13–2.55 s |
+| Agent asks for permission | 10 of 10 | 1.50 s | 1.47–1.81 s |
+
+The three sets ran at the same time. The app's panel was up 63–107 ms after launch code started (5 launches). Left idle for 40 s it used about 0.01 s of CPU time and 56 MB of memory. The test suite has 124 tests, all passing. More detail is in the [quality report](docs/QUALITY_REPORT.md).
+
+### About the recordings
+
+Every frame is Patchbeam's own panel window, rendered by the running app while it did the real work (real Git, real `python3 -m unittest`, real apply). Captions come from the app state recorded for each frame. The agent in the main video is the **scripted DemoAgent (no model)**. The agent clip is labeled as a live Claude Code run. Each video names its agent on every frame. How the media is made, and what it doesn't show, is in [ADR-0003](docs/adr/0003-self-rendered-media.md).
 
 ## What makes it different
 
@@ -126,6 +146,21 @@ Use `./scripts/build.sh debug` for `build/Debug/Patchbeam.app`. Set `PATCHBEAM_H
 
 Drag and drop has a keyboard alternative (**Paste**, **Choose Log…**). If macOS or another app already uses the shortcut, Settings → General says so and you can pick another there. The menu bar item always works.
 
+## Settings worth knowing
+
+<img src="docs/media/settings-general.png" width="420" align="right" alt="General settings: global shortcut with a Change button, hover to glance, reduce motion, increase contrast, open in editor, and start at login switched off.">
+
+- **Global shortcut:** click **Change…** and press the keys you want.
+- **Start at login:** off unless you turn it on.
+- **Increase contrast:** follows macOS, or turn it on for Patchbeam alone.
+- **Keep finished repairs:** forever, or 7, 30 or 90 days (Privacy tab). Repairs you haven't reviewed are never cleared.
+
+<br clear="right">
+
+<p align="center">
+  <img src="docs/media/contrast.png" width="760" alt="The Proof tab side by side: normal contrast on the left, and increased contrast on the right with brighter small text and clearer borders.">
+</p>
+
 ## Privacy and safety
 
 - **A worktree isn't a sandbox.** It isolates Git state, not files or network. Claude Code runs under its own account and policy. Patchbeam narrows it to `Read,Edit,Write` tools with `--restricted` and no MCP, but can't enforce your provider's behavior.
@@ -170,7 +205,7 @@ The SwiftUI panel sends intent to the orchestrator. The orchestrator creates a w
 
 ```bash
 ./scripts/bootstrap.sh --check        # prerequisites; installs nothing
-./scripts/test.sh                     # 115 tests: unit, Git integration, golden path, provider contracts
+./scripts/test.sh                     # 124 tests: unit, Git integration, golden path, provider contracts
 ./scripts/fixture-demo.sh --headless  # also: --scenario wrongFixThenFix | approval
 ./scripts/build.sh release            # app bundle + CLI
 ./scripts/record-demo.sh              # re-record docs/media from the real app

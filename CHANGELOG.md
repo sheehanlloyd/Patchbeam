@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Change the global shortcut in Settings. Keys already used by macOS or another app are refused with a reason.
+- Start at login, off by default.
+- Choose how long finished repairs are kept. Unreviewed work is never cleared.
+- A notice when the agent has sent nothing for three minutes.
+- Increase Contrast support, following macOS or switched on for Patchbeam alone.
+- Live Claude Code recording and measured results in the README; the demo was recorded again.
+
 ## 0.1.0 — unreleased development preview (2026-11-12)
 
 ### Added
