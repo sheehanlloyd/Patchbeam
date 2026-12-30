@@ -124,7 +124,7 @@ Same Mac (Apple M4 Pro, macOS 26.5.1), on the `finish-pending-work` branch.
 1. **Live provider coverage is one fixture.** Claude Code repaired the bundled fixture (CLI and GUI). It hasn't been exercised on larger real-world repositories.
 2. **Claude Code approvals aren't bridged.** Denied tools are surfaced with "Approve this action in Claude Code's terminal." The agent has only Read/Edit/Write tools.
 3. **Codex isn't supported** (the host install is broken).
-4. **Unsigned preview.** Gatekeeper rejects the DMG app until you choose Control-click → Open. Without Developer ID credentials there's no notarized build.
+4. **Unsigned preview.** Gatekeeper rejects the DMG app until you choose System Settings → Privacy & Security → Open Anyway. Without Developer ID credentials there's no notarized build.
 5. **No XCUITest suite.** GUI coverage comes from the model-driven `--autodemo` plus frame review. Pointer, VoiceOver, Increase Contrast, full-screen/Spaces and external displays need the manual checks in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 6. **Media shows the app's panel, not the desktop.** Physical fit is evidenced numerically.
 7. The global shortcut can be changed in Settings → General. The rules and storage are unit-tested; recording new keys in the Settings window hasn't been tried by hand.

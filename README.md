@@ -111,7 +111,7 @@ Then open the menu bar icon and choose **Try the Demo Repair (no model)**, or pr
 1. Download `Patchbeam-0.1.0-arm64-unsigned-preview.dmg` and its `.sha256` from [Releases](https://github.com/sheehanlloyd/Patchbeam/releases).
 2. Verify it: `shasum -a 256 -c Patchbeam-0.1.0-arm64-unsigned-preview.dmg.sha256`
 3. Open the DMG and drag **Patchbeam** into **Applications**.
-4. The first time, Control-click Patchbeam → **Open** → **Open**. Release builds are ad-hoc signed rather than notarized, so macOS asks once. There's no need to change any Gatekeeper settings.
+4. Open Patchbeam. macOS blocks it the first time, so go to System Settings → Privacy & Security and click **Open Anyway**. Release builds are ad-hoc signed rather than notarized, so macOS asks once. There's no need to turn Gatekeeper off.
 
 ### Build from source
 ```bash

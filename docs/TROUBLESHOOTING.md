@@ -15,5 +15,5 @@
 | Panel isn't visible | Hidden via the menu bar item, or preferred display unplugged | Menu bar item → uncheck **Hide Notch Panel**, or **Reset Panel Layout**. |
 | “No agent update for N minutes” | The agent has sent nothing for 3 minutes or more | It may still be working. Wait, look at Activity, or press Stop (⌘.). Your repository isn't affected. |
 | ⌃⌥Space does nothing | Another app owns the shortcut | Settings → General shows the conflict. Click **Change…** and press other keys, or use the menu bar item → New Repair. |
-| “Patchbeam can't be opened because Apple cannot check it…” | Unsigned preview DMG | Control-click → Open → Open, or build from source. Don't disable Gatekeeper. |
+| “Patchbeam can't be opened because Apple cannot check it…” | Unsigned preview DMG | System Settings → Privacy & Security → Open Anyway, or build from source. Don't disable Gatekeeper. |
 | Leftover `patchbeam/*` branches or worktrees | App quit mid-run | The capsule shows “Interrupted — worktree preserved.” Use ⋯ → Discard Worktree, or `git worktree list` and `git worktree remove <path>` yourself. |

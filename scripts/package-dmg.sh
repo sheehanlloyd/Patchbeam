@@ -21,8 +21,8 @@ Patchbeam $version — UNSIGNED DEVELOPMENT PREVIEW (Apple silicon, macOS 15+)
 This build is ad-hoc signed only. It is not signed with a Developer ID and not notarized
 by Apple, so Gatekeeper will block it on first open.
 
-To run it: drag Patchbeam to Applications, then Control-click Patchbeam → Open → Open.
-If macOS offers no Open button, go to System Settings → Privacy & Security → Open Anyway.
+To run it: drag Patchbeam to Applications and open it once. Then go to
+System Settings → Privacy & Security and click Open Anyway.
 (Do not disable Gatekeeper globally.) Building from source is the recommended path:
 https://github.com/sheehanlloyd/Patchbeam#build-from-source
 TXT

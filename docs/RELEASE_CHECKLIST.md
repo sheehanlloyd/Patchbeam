@@ -19,7 +19,7 @@ Mark an item only with evidence (a command's output, a file, or a CI run link). 
 
 ## Unsigned preview (current path)
 - [ ] `./scripts/release.sh` without credentials → `dist/Patchbeam-<v>-arm64-unsigned-preview.dmg` + `.sha256`
-- [ ] Release notes say **unsigned, not notarized**, and give Control-click → Open instructions (never “disable Gatekeeper”)
+- [ ] Release notes say **unsigned, not notarized**, and give the Privacy & Security → Open Anyway steps (never “disable Gatekeeper”)
 
 ## Releasing from GitHub Actions
 The `Release` workflow (`.github/workflows/release.yml`) builds the DMG and its checksum on GitHub.
@@ -38,6 +38,8 @@ The `Release` workflow (`.github/workflows/release.yml`) builds the DMG and its 
 | `NOTARY_APPLE_ID` | The Apple ID used for notarizing |
 | `NOTARY_TEAM_ID` | Your 10-character team ID |
 | `NOTARY_APP_PASSWORD` | An app-specific password for that Apple ID |
+
+**Before the first signed release,** change the About tab in Settings, which always says "unsigned development preview".
 
 **Publish.**
 1. Set `VERSION` and `CHANGELOG.md`, and merge to `main`.
