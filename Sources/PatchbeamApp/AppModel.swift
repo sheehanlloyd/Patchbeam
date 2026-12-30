@@ -79,6 +79,8 @@ final class AppModel {
     @ObservationIgnored private(set) var orchestrator: RepairOrchestrator?
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     let paths = AppPaths.standard()
+    /// The user's own repository while the demo stands in for it; the next empty intake restores it.
+    @ObservationIgnored private var repoBeforeDemo: URL?
 
     var selected: Capsule? {
         if let selectedID, let c = capsules.first(where: { $0.id == selectedID }) { return c }
@@ -210,8 +212,13 @@ final class AppModel {
             intake.diagnostic = text
             intake.sourceName = sourceName
         }
-        if intake.repo == nil, let recent = recentProjects.first {
-            Task { await chooseRepository(URL(fileURLWithPath: recent.canonicalRoot), recipe: recent.recipe) }
+        if intake.repo == nil {
+            if let url = repoBeforeDemo {
+                repoBeforeDemo = nil
+                Task { await chooseRepository(url) }
+            } else if let recent = recentProjects.first {
+                Task { await chooseRepository(URL(fileURLWithPath: recent.canonicalRoot), recipe: recent.recipe) }
+            }
         }
         open(.intake)
     }
@@ -242,6 +249,12 @@ final class AppModel {
         guard let o = orchestrator else { return }
         do {
             let snap = try await o.inspect(url)
+            // A command (and its approval) belongs to the repository it was chosen for.
+            if let previous = intake.repo, previous.root != snap.root {
+                intake.checkCommand = ""
+                intake.checkApproved = false
+                intake.approvedCommand = nil
+            }
             intake.repo = snap
             intake.repoError = snap.head == nil ? "This repository has no commits yet, so there's no base to repair from." : nil
             var known = recipe
@@ -264,7 +277,8 @@ final class AppModel {
         }
     }
 
-    func pickRepository() {
+    /// - Parameter fromWelcome: the welcome window keeps focus instead of the notch panel.
+    func pickRepository(fromWelcome: Bool = false) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -273,9 +287,15 @@ final class AppModel {
         panel.message = "Choose the Git repository to repair. Patchbeam only reads it and creates a separate worktree."
         NSApp.activate()
         if panel.runModal() == .OK, let url = panel.url {
+            // Don't attach the user's repository to the demo's traceback and check.
+            if fromWelcome && intake.isDemo {
+                intake = IntakeState()
+                repoBeforeDemo = nil
+                if providers[ClaudeCodeAdapter.id]?.isReady == true { intake.providerID = ClaudeCodeAdapter.id }
+            }
             Task { await chooseRepository(url) }
         }
-        onRequestKeyFocus?()
+        if !fromWelcome { onRequestKeyFocus?() }
     }
 
     func pickLogFile() {
@@ -334,6 +354,7 @@ final class AppModel {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
             let name = "broken-python-\(Int(Date().timeIntervalSince1970))"
             let repo = try await FixtureLibrary.makeBrokenPythonRepo(in: parent, repoName: name, git: o.git)
+            if !intake.isDemo, let own = intake.repo?.root { repoBeforeDemo = own }
             intake = IntakeState()
             intake.isDemo = true
             intake.diagnostic = FixtureLibrary.sampleTraceback
