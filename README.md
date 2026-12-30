@@ -65,7 +65,7 @@ Measured on 27 December 2026 on a MacBook Pro (M4 Pro, macOS 26.5.1), release bu
 | First fix is wrong, one retry | 10 of 10 | 2.20 s | 2.13–2.55 s |
 | Agent asks for permission | 10 of 10 | 1.50 s | 1.47–1.81 s |
 
-The three sets ran at the same time. The app's panel was up 63–107 ms after launch code started (5 launches). Left idle for 40 s it used about 0.01 s of CPU time and 56 MB of memory. The test suite has 151 tests, all passing. More detail is in the [quality report](docs/QUALITY_REPORT.md).
+The three sets ran at the same time. The app's panel was up 63–107 ms after launch code started (5 launches). Left idle for 40 s it used about 0.01 s of CPU time and 56 MB of memory. The test suite has 210 tests, all passing. More detail is in the [quality report](docs/QUALITY_REPORT.md).
 
 ### About the recordings
 
@@ -153,6 +153,7 @@ Drag and drop has a keyboard alternative (**Paste**, **Choose Log…**). If macO
 - **Global shortcut:** click **Change…** and press the keys you want.
 - **Start at login:** off unless you turn it on.
 - **Increase contrast:** follows macOS, or turn it on for Patchbeam alone.
+- **Hide in full screen:** hides the panel while another app is full screen (Display tab, off by default). macOS doesn't tell apps when the screen is shared, so use **Hide Notch Panel** in the menu bar item before you share.
 - **Keep finished repairs:** forever, or 7, 30 or 90 days (Privacy tab). Repairs you haven't reviewed are never cleared.
 
 <br clear="right">
@@ -161,11 +162,32 @@ Drag and drop has a keyboard alternative (**Paste**, **Choose Log…**). If macO
   <img src="docs/media/contrast.png" width="760" alt="The Proof tab side by side: normal contrast on the left, and increased contrast on the right with brighter small text and clearer borders.">
 </p>
 
+## More than one repair
+
+**Line them up.** While a repair is running, **Start Repair** becomes **Add to Queue**. Repairs run one at a time, and you can reorder, remove, pause and resume them. If one fails, the next still starts. After a restart the queue waits until you press **Resume Queue**.
+
+**Compare two attempts.** Tick **Compare two attempts** under Advanced to run the same problem twice, in two worktrees from the same commit. Each attempt has its own diff and its own check result, and only one can be applied. With Claude Code this is two runs, and the budget applies to each.
+
+<p align="center">
+  <img src="docs/media/compare.png" width="760" alt="Two attempts at one problem side by side, each with its status, check result, change count and diff. Both are labeled as the scripted demo with no model used.">
+</p>
+
+## From the terminal
+
+The app includes a small `patchbeam` tool. It only talks to the running app on your Mac, and it can't start, approve or apply a repair.
+
+```bash
+alias patchbeam=/Applications/Patchbeam.app/Contents/Helpers/patchbeam
+python3 -m unittest 2>&1 | patchbeam capture   # put the output in Intake
+patchbeam open                                 # show the panel
+patchbeam status                               # list repairs and their state
+```
+
 ## Privacy and safety
 
 - **A worktree isn't a sandbox.** It isolates Git state, not files or network. Claude Code runs under its own account and policy. Patchbeam narrows it to `Read,Edit,Write` tools with `--restricted` and no MCP, but can't enforce your provider's behavior.
 - **You see what's sent.** The provider receives the diagnostic you reviewed in Intake and can read files in the worktree. The DemoAgent sends nothing.
-- **Nothing silent.** No auto-commit, push, merge or PR. No telemetry. No Accessibility, Screen Recording or Full Disk Access permissions. Repository hooks are disabled for every Git command Patchbeam runs.
+- **Nothing silent.** No auto-commit, push, merge or PR. No telemetry. No Accessibility or Full Disk Access permissions. Repository hooks are disabled for every Git command Patchbeam runs.
 - Details: [docs/SECURITY.md](docs/SECURITY.md) · [docs/PRIVACY.md](docs/PRIVACY.md)
 
 ## Provider support
@@ -205,7 +227,7 @@ The SwiftUI panel sends intent to the orchestrator. The orchestrator creates a w
 
 ```bash
 ./scripts/bootstrap.sh --check        # prerequisites; installs nothing
-./scripts/test.sh                     # 151 tests: unit, Git integration, golden path, provider contracts
+./scripts/test.sh                     # 210 tests: unit, Git integration, golden path, provider contracts
 ./scripts/fixture-demo.sh --headless  # also: --scenario wrongFixThenFix | approval
 ./scripts/build.sh release            # app bundle + CLI
 ./scripts/record-demo.sh              # re-record docs/media from the real app
@@ -219,13 +241,15 @@ CI runs the same commands on `macos-15` for every push and PR. Problems? See [do
 
 **What does it cost?** Patchbeam is free (MIT). Real repairs use your own provider account. Each run is capped with `--max-budget-usd` (default $1.00, Settings → Agents).
 
-**Can I start from a failed CI run?** Yes. Choose **From CI…**, paste the link to a failed GitHub Actions run and press Fetch. It uses your own GitHub CLI (`gh`), so that needs to be installed and signed in.
+**Can I start from a failed CI run?** Yes. Choose **From… → CI Run Link…**, paste the link to a failed GitHub Actions run and press Fetch. It uses your own GitHub CLI (`gh`), so that needs to be installed and signed in.
+
+**Can I start from an error I can only see on screen?** Yes. Choose **From… → A Window or Screen…** and pick it. The text is read on your Mac and the picture isn't kept. It can contain mistakes, so check it before you start.
 
 **Can I use Cursor, VS Code or Zed?** Yes, for review. **Open in Editor** opens the worktree in Cursor, VS Code, Zed or Xcode (whichever is installed, or the one you pick), at the first changed line where the editor supports it. For the repair itself, Patchbeam drives Claude Code.
 
 **How do I remove all data?** Settings → Privacy → Delete All Local History, or delete `~/Library/Application Support/Patchbeam`. See [PRIVACY.md](docs/PRIVACY.md).
 
-**Which permissions does it need?** None. No Accessibility, Screen Recording or Full Disk Access.
+**Which permissions does it need?** None for repairs. Reading text from a window uses the macOS picker, and macOS may ask for Screen Recording for that.
 
 **Does it work offline?** The DemoAgent path is fully offline. Real agents need their provider.
 

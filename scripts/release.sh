@@ -12,7 +12,10 @@ if [[ -z "${DEVELOPER_ID_APPLICATION:-}" || -z "${NOTARY_PROFILE:-}" ]]; then
   exec ./scripts/package-dmg.sh
 fi
 app="build/Release/Patchbeam.app"
-codesign --force --deep --options runtime --timestamp --sign "$DEVELOPER_ID_APPLICATION" "$app"
+# Inside-out: the terminal helper first, then the app.
+codesign --force --options runtime --timestamp --identifier app.patchbeam.Patchbeam.helper \
+  --sign "$DEVELOPER_ID_APPLICATION" "$app/Contents/Helpers/patchbeam"
+codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID_APPLICATION" "$app"
 codesign --verify --strict --verbose=2 "$app"
 PATCHBEAM_DMG_SUFFIX="" ./scripts/package-dmg.sh
 dmg="dist/Patchbeam-$(cat VERSION)-arm64.dmg"

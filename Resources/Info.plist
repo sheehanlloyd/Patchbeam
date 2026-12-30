@@ -16,6 +16,7 @@
 	<key>LSMinimumSystemVersion</key><string>15.0</string>
 	<key>LSUIElement</key><true/>
 	<key>NSHighResolutionCapable</key><true/>
+	<key>NSScreenCaptureUsageDescription</key><string>Patchbeam takes one picture of the window or screen you pick, to read the error text in it on this Mac.</string>
 	<key>NSHumanReadableCopyright</key><string>© 2026 Patchbeam contributors. MIT License.</string>
 	<key>NSSupportsAutomaticTermination</key><false/>
 </dict>

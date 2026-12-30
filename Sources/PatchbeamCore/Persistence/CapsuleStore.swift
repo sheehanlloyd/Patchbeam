@@ -87,22 +87,31 @@ public actor CapsuleStore {
 
     /// Persist a capsule. When `from` is supplied the transition is recorded in the same transaction.
     public func save(_ capsule: Capsule, transitionFrom from: CapsuleStatus? = nil) throws {
-        let json = try String(decoding: encoder.encode(capsule), as: UTF8.self)
+        try db.transaction { try write(capsule, from: from) }
+    }
+
+    /// `save` for several repairs in one transaction: all of them are written, or none.
+    public func saveTogether(_ changes: [(capsule: Capsule, from: CapsuleStatus?)]) throws {
         try db.transaction {
+            for change in changes { try write(change.capsule, from: change.from) }
+        }
+    }
+
+    private func write(_ capsule: Capsule, from: CapsuleStatus?) throws {
+        let json = try String(decoding: encoder.encode(capsule), as: UTF8.self)
+        try db.run(
+            """
+            INSERT INTO capsules(id, project_id, status, created_at, updated_at, json) VALUES (?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET status=excluded.status, updated_at=excluded.updated_at, json=excluded.json
+            """,
+            [.text(capsule.id.uuidString), .text(capsule.projectID.uuidString), .text(capsule.status.rawValue),
+             .double(capsule.createdAt.timeIntervalSince1970), .double(capsule.updatedAt.timeIntervalSince1970), .text(json)]
+        )
+        if let from, from != capsule.status {
             try db.run(
-                """
-                INSERT INTO capsules(id, project_id, status, created_at, updated_at, json) VALUES (?,?,?,?,?,?)
-                ON CONFLICT(id) DO UPDATE SET status=excluded.status, updated_at=excluded.updated_at, json=excluded.json
-                """,
-                [.text(capsule.id.uuidString), .text(capsule.projectID.uuidString), .text(capsule.status.rawValue),
-                 .double(capsule.createdAt.timeIntervalSince1970), .double(capsule.updatedAt.timeIntervalSince1970), .text(json)]
+                "INSERT INTO transitions(capsule_id, at, from_status, to_status) VALUES (?,?,?,?)",
+                [.text(capsule.id.uuidString), .double(capsule.updatedAt.timeIntervalSince1970), .text(from.rawValue), .text(capsule.status.rawValue)]
             )
-            if let from, from != capsule.status {
-                try db.run(
-                    "INSERT INTO transitions(capsule_id, at, from_status, to_status) VALUES (?,?,?,?)",
-                    [.text(capsule.id.uuidString), .double(capsule.updatedAt.timeIntervalSince1970), .text(from.rawValue), .text(capsule.status.rawValue)]
-                )
-            }
         }
     }
 
@@ -117,6 +126,30 @@ public actor CapsuleStore {
             .map { try decoder.decode(Capsule.self, from: Data($0.utf8)) }
     }
 
+    /// Every `ready` repair, however old, so a long history can't push a waiting one out of sight.
+    public func readyCapsules() throws -> [Capsule] {
+        try db.query("SELECT json FROM capsules WHERE status = ?", [.text(CapsuleStatus.ready.rawValue)])
+            .compactMap { $0["json"]?.string }
+            .map { try decoder.decode(Capsule.self, from: Data($0.utf8)) }
+    }
+
+    /// Both attempts of a comparison, however old, so one can't drop out of sight without the other.
+    public func capsules(comparisonID: UUID) throws -> [Capsule] {
+        try db.query("SELECT json FROM capsules WHERE json_extract(json, '$.comparisonID') = ?", [.text(comparisonID.uuidString)])
+            .compactMap { $0["json"]?.string }
+            .map { try decoder.decode(Capsule.self, from: Data($0.utf8)) }
+    }
+
+    /// Rewrites several capsules at once, without recording transitions.
+    public func saveAll(_ capsules: [Capsule]) throws {
+        try db.transaction {
+            for c in capsules {
+                let json = try String(decoding: encoder.encode(c), as: UTF8.self)
+                try db.run("UPDATE capsules SET json = ? WHERE id = ?", [.text(json), .text(c.id.uuidString)])
+            }
+        }
+    }
+
     public func transitions(for id: UUID) throws -> [(CapsuleStatus, CapsuleStatus)] {
         try db.query("SELECT from_status, to_status FROM transitions WHERE capsule_id = ? ORDER BY rowid", [.text(id.uuidString)])
             .compactMap { row in
@@ -127,11 +160,17 @@ public actor CapsuleStore {
     }
 
     public func deleteCapsule(_ id: UUID) throws {
+        try deleteCapsules([id])
+    }
+
+    public func deleteCapsules(_ ids: [UUID]) throws {
         try db.transaction {
-            for table in ["events", "verifications", "transitions"] {
-                try db.run("DELETE FROM \(table) WHERE capsule_id = ?", [.text(id.uuidString)])
+            for id in ids {
+                for table in ["events", "verifications", "transitions"] {
+                    try db.run("DELETE FROM \(table) WHERE capsule_id = ?", [.text(id.uuidString)])
+                }
+                try db.run("DELETE FROM capsules WHERE id = ?", [.text(id.uuidString)])
             }
-            try db.run("DELETE FROM capsules WHERE id = ?", [.text(id.uuidString)])
         }
     }
 

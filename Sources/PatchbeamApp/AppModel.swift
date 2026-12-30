@@ -29,9 +29,13 @@ struct IntakeState {
     var goal = ""
     var runBaseline = true
     var showAdvanced = false
+    /// Two attempts at once. Off for every new repair and never saved.
+    var compare = false
     var isDemo = false
     /// Non-nil while the "From CI…" link field is open.
     var ciImport: CIImportState?
+    /// Non-nil while reading text from a window, or showing why that failed.
+    var screenText: ScreenTextState?
 
     var draft: DiagnosticDraft? { try? DiagnosticIntake.fromText(diagnostic, sourceName: sourceName) }
     var parsedCheck: Result<[String], PatchbeamError> {
@@ -49,7 +53,7 @@ struct IntakeState {
 @Observable
 final class AppModel {
     var presentation: PanelPresentation = .dormant {
-        didSet { if oldValue != presentation { onPresentationChange?(presentation) } }
+        didSet { if oldValue != presentation { onPresentationChange?(presentation); markSeen() } }
     }
     @ObservationIgnored var onPresentationChange: ((PanelPresentation) -> Void)?
     @ObservationIgnored var onRequestKeyFocus: (() -> Void)?
@@ -70,6 +74,10 @@ final class AppModel {
     var hotKeyStatus: String?
     var shortcut = ShortcutCombo.load(from: .standard)
     var pendingConfirmation: Confirmation?
+    var queue = QueueState()
+    var showQueue = true
+    /// Repairs that finished since launch and haven't been on screen yet.
+    var needsReview: Set<UUID> = []
 
     struct Confirmation: Identifiable {
         enum Kind { case apply(unverified: Bool), discard(hasChanges: Bool), deleteAll }
@@ -80,6 +88,7 @@ final class AppModel {
 
     @ObservationIgnored private(set) var orchestrator: RepairOrchestrator?
     @ObservationIgnored var ciImportTask: Task<Void, Never>?
+    @ObservationIgnored var screenTextTask: Task<Void, Never>?
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     let paths = AppPaths.standard()
     /// The user's own repository while the demo stands in for it; the next empty intake restores it.
@@ -87,15 +96,14 @@ final class AppModel {
 
     var selected: Capsule? {
         if let selectedID, let c = capsules.first(where: { $0.id == selectedID }) { return c }
-        return capsules.first
+        return activeCapsule ?? capsules.first
     }
 
     var activeCapsule: Capsule? { capsules.first { $0.status.isActive || $0.status == .awaitingApproval } }
-    var attentionCapsule: Capsule? { capsules.first { $0.status == .awaitingApproval } }
 
     /// The capsule the collapsed island summarizes: something live, else the newest reviewable.
     var glanceCapsule: Capsule? {
-        activeCapsule ?? capsules.first { $0.status.isReviewReady || $0.status == .needsRestart || $0.status == .failed }
+        attentionCapsule ?? activeCapsule ?? capsules.first { $0.status.isReviewReady || $0.status == .needsRestart || $0.status == .failed }
     }
 
     // MARK: Startup
@@ -111,6 +119,7 @@ final class AppModel {
             await o.reconcileOnLaunch()
             await o.removeExpired(olderThanDays: UserDefaults.standard.integer(forKey: "retentionDays"))
             capsules = await o.allCapsules()
+            queue = await o.queueState()
             descriptors = await o.providerDescriptors()
             for c in capsules.prefix(20) { await loadDetails(c.id) }
             recentProjects = (try? await o.recentProjects()) ?? []
@@ -136,7 +145,10 @@ final class AppModel {
             let previous = capsules.first { $0.id == c.id }?.status
             if let i = capsules.firstIndex(where: { $0.id == c.id }) { capsules[i] = c } else { capsules.insert(c, at: 0) }
             capsules.sort { $0.updatedAt > $1.updatedAt }
-            if previous != c.status { announce(c) }
+            if previous != c.status {
+                announce(c)
+                if previous != nil && c.status.isReviewReady { needsReview.insert(c.id); markSeen() }
+            }
             if c.status.isReviewReady && previous != c.status && selectedID == c.id {
                 tab = c.status == .reviewReadyFailed ? .proof : .changes
             }
@@ -150,6 +162,10 @@ final class AppModel {
             capsules.removeAll { $0.id == id }
             events[id] = nil
             verifications[id] = nil
+            needsReview.remove(id)
+            if selectedID == id { selectedID = nil }
+        case .queue(let state):
+            queue = state
         }
     }
 
@@ -179,7 +195,11 @@ final class AppModel {
     func toggleFromHotKey() {
         switch presentation {
         case .dormant, .glance:
-            if capsules.isEmpty || activeCapsule == nil && selected?.status.isTerminal != false { beginIntake() } else { open(.expanded) }
+            if capsules.isEmpty || activeCapsule == nil && queue.waiting.isEmpty && attentionCapsule == nil && selected?.status.isTerminal != false {
+                beginIntake()
+            } else {
+                openRepairs()
+            }
         case .expanded, .intake:
             collapse()
         }
@@ -200,12 +220,14 @@ final class AppModel {
         if pendingConfirmation != nil { pendingConfirmation = nil; return }
         if message != nil { message = nil; return }
         if presentation == .intake && intake.ciImport != nil { cancelCIImport(); return }
+        if presentation == .intake && intake.screenText != nil { cancelScreenText(); return }
         if presentation == .intake && !capsules.isEmpty { presentation = .expanded; return }
         collapse()
     }
 
     func select(_ id: UUID) {
         selectedID = id
+        markSeen()
         Task { await loadDetails(id) }
     }
 
@@ -216,6 +238,7 @@ final class AppModel {
             intake.diagnostic = text
             intake.sourceName = sourceName
         }
+        intake.compare = false
         if intake.repo == nil {
             if let url = repoBeforeDemo {
                 repoBeforeDemo = nil
@@ -335,11 +358,14 @@ final class AppModel {
             let draft = RepairDraft(diagnostic: intake.diagnostic, userGoal: intake.goal.isEmpty ? nil : intake.goal, repoRoot: repo.root,
                                     providerID: intake.providerID, recipe: recipe, runBaseline: intake.runBaseline,
                                     budgetUSD: UserDefaults.standard.object(forKey: "budgetUSD") as? Double ?? 1.0)
-            let c = try await o.createCapsule(draft)
-            selectedID = c.id
-            events[c.id] = (try? await o.events(c.id)) ?? []
-            try await o.start(c.id)
-            tab = .activity
+            if intake.compare {
+                let pair = try await o.submitPair(draft)
+                if !capsules.contains(where: { $0.id == pair.b.id }) { capsules.insert(pair.b, at: 0) }
+                show(pair.a, pair.outcome)
+            } else {
+                let (c, outcome) = try await o.submit(draft)
+                show(c, outcome)
+            }
             presentation = .expanded
             recentProjects = (try? await o.recentProjects()) ?? recentProjects
             intake = IntakeState(providerID: intake.providerID)
@@ -395,9 +421,8 @@ final class AppModel {
     func respond(_ c: Capsule, _ d: ApprovalDecision) { perform { try await $0.respond(c.id, decision: d) } }
     func startNewAttempt(_ c: Capsule) {
         perform { o in
-            let n = try await o.duplicate(c.id)
-            await MainActor.run { self.selectedID = n.id }
-            try await o.start(n.id)
+            let (n, outcome) = try await o.startNewAttempt(c.id)
+            await MainActor.run { self.show(n, outcome) }
         }
     }
 
@@ -431,6 +456,8 @@ final class AppModel {
 
     func deleteAllHistory() async {
         guard let o = orchestrator else { return }
+        // First, so nothing waiting starts while the rest is being deleted.
+        await o.clearQueue()
         for c in capsules {
             if c.status.isActive { continue }
             if c.worktreePath != nil { try? await o.discard(c.id) }
@@ -462,9 +489,10 @@ final class AppModel {
             "## Patchbeam repair — \(c.title)",
             "- Repository: \(c.repoDisplayName) @ \(c.baseCommit.map { String($0.prefix(10)) } ?? "?") (\(c.baseBranch ?? "detached"))",
             "- Provider: \(c.providerDisplayName)\(c.isScriptedProvider ? " — scripted demo, no model used" : "")",
-            "- Status: \(c.status.label)",
+            "- Status: \(c.statusLabel)",
         ]
         if let p = c.patch { lines.append("- Patch: \(p.statsLine) — \(p.changedFiles.map(\.path).joined(separator: ", "))") }
+        if let note = c.comparisonNote { lines.append("- Comparison: \(note)") }
         if let baseline { lines.append("- Before: `\(baseline.argv.joined(separator: " "))` → \(baseline.headline)") }
         if let proof { lines.append("- After: `\(proof.argv.joined(separator: " "))` → \(proof.headline)\(proof.parsed.map { " (\($0.line))" } ?? "")") }
         for w in c.warnings { lines.append("- ⚠︎ \(w)") }

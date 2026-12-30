@@ -12,7 +12,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let hotKey = GlobalHotKey()
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
+    private var comparisonWindow: NSWindow?
     private var hideItem: NSMenuItem?
+    private var approvalItem: NSMenuItem?
+    private var helperServer: IPCServer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
@@ -26,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         resumeShortcut()
         Task {
             await model.bootstrap()
+            helperServer = model.startTerminalHelper { [weak self] in self?.panel?.hidden ?? false }
             if !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") || ProcessInfo.processInfo.arguments.contains("--onboarding") {
                 showOnboarding()
             }
@@ -53,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         hotKey.unregister()
+        helperServer?.stop()
     }
 
     // MARK: Global shortcut
@@ -93,6 +98,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         menu.addItem(withTitle: "New Repair…", action: #selector(newRepair), keyEquivalent: "")
         menu.addItem(withTitle: "Open Cockpit", action: #selector(openCockpit), keyEquivalent: "")
+        // Only shown while a repair waits, so it can be found even with the panel hidden.
+        let approval = NSMenuItem(title: "Review Approval Request…", action: #selector(reviewApproval), keyEquivalent: "")
+        menu.addItem(approval)
+        approvalItem = approval
         menu.addItem(withTitle: "Try the Demo Repair (no model)", action: #selector(runDemo), keyEquivalent: "")
         menu.addItem(.separator())
         let hide = NSMenuItem(title: "Hide Notch Panel (privacy)", action: #selector(toggleHidden), keyEquivalent: "")
@@ -111,11 +120,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         hideItem?.state = (panel?.hidden ?? false) ? .on : .off
+        approvalItem?.isHidden = model.attentionCapsule == nil
+        approvalItem?.title = model.attentionCapsule?.status == .awaitingApproval ? "Review Approval Request…" : "Review Finished Repair…"
         menu.items.first?.title = model.hotKeyStatus == nil ? "New Repair… (\(model.shortcut.display))" : "New Repair…"
     }
 
     @objc private func newRepair() { panel?.hidden = false; model.beginIntake() }
     @objc private func openCockpit() { panel?.hidden = false; model.open(.expanded) }
+    @objc private func reviewApproval() {
+        guard let id = model.attentionCapsule?.id else { return }
+        panel?.hidden = false
+        model.select(id)
+        model.open(.expanded)
+    }
     @objc private func runDemo() { panel?.hidden = false; Task { await model.prepareDemo() } }
     @objc private func toggleHidden() { panel?.hidden.toggle() }
     @objc private func resetLayout() { panel?.resetLayout() }
@@ -135,6 +152,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Only ever opened by the user's click or shortcut.
+    func showComparison(_ comparisonID: UUID) {
+        let window: NSWindow
+        if let existing = comparisonWindow {
+            window = existing
+        } else {
+            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 620),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            window.title = "Compare Two Attempts"
+            window.isReleasedWhenClosed = false
+            window.center()
+            comparisonWindow = window
+        }
+        let size = window.contentRect(forFrameRect: window.frame).size
+        window.contentViewController = NSHostingController(rootView: ComparisonWindowView(model: model, comparisonID: comparisonID) { [weak window] in window?.close() })
+        window.setContentSize(size)
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
     }
 
     func showOnboarding() {
