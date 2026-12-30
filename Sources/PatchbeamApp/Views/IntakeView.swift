@@ -61,6 +61,9 @@ struct IntakeView: View {
         .padding(.bottom, 12)
         .overlay(alignment: .bottom) { MessageBanner(model: model).padding(.bottom, 50) }
         .onAppear { diagnosticFocused = model.intake.diagnostic.isEmpty }
+        .onChange(of: model.intake.screenText?.isReading) { was, _ in
+            if was == true { diagnosticFocused = true }
+        }
     }
 
     private var diagnosticEditor: some View {
@@ -81,15 +84,41 @@ struct IntakeView: View {
             .frame(height: editorHeight)
             .background(RoundedRectangle(cornerRadius: 10).fill(Theme.background))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(diagnosticFocused ? Theme.accent.opacity(0.6) : Theme.separator, lineWidth: 0.75))
+            if readFromScreen {
+                Label("Read from a picture, so it can contain mistakes. Check it before starting.", systemImage: "text.viewfinder")
+                    .font(.system(size: 11)).foregroundStyle(Theme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let problem = model.intake.screenText?.problem {
+                HStack(alignment: .top, spacing: 6) {
+                    Label(problem, systemImage: "xmark.octagon")
+                        .font(.system(size: 11)).foregroundStyle(Theme.failed)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        .help(problem).textSelection(.enabled)
+                    Spacer(minLength: 0)
+                    Button { model.cancelScreenText() } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).accessibilityLabel("Dismiss message")
+                }
+            }
             if let ci = model.intake.ciImport {
                 ciImportRow(ci)
+            } else if let screen = model.intake.screenText, screen.isBusy {
+                screenTextRow(screen)
             } else {
                 HStack(spacing: 8) {
                     Button("Paste") { model.pasteFromClipboard() }.buttonStyle(PanelButtonStyle(kind: .quiet)).keyboardShortcut("v", modifiers: [.command, .shift])
                     Button("Choose Log…") { model.pickLogFile() }.buttonStyle(PanelButtonStyle(kind: .quiet))
-                    Button("From CI…") { model.openCIImport() }.buttonStyle(PanelButtonStyle(kind: .quiet))
-                        .help("Fetch the failed log of a GitHub Actions run with your own GitHub CLI")
-                        .accessibilityLabel("Import a log from a GitHub Actions link")
+                    // The less common sources share a menu so the row still fits the secret button.
+                    Menu("From…") {
+                        Button("CI Run Link…") {
+                            model.cancelScreenText()
+                            model.openCIImport()
+                        }
+                        Button("A Window or Screen…") { model.readScreenText() }
+                    }
+                    .menuStyle(.button).buttonStyle(PanelButtonStyle(kind: .quiet)).fixedSize()
+                    .help("Fetch a GitHub Actions log, or read the text in a window you pick")
+                    .accessibilityLabel("Import from a CI run link or from a window")
                     Spacer()
                     if let d = draft {
                         // With a secret button showing, the size may not fit beside it.
@@ -106,8 +135,32 @@ struct IntakeView: View {
 
     /// Gives up some height to the link field's extra rows so the panel doesn't overflow.
     private var editorHeight: CGFloat {
-        guard let ci = model.intake.ciImport else { return 118 }
-        return 118 - (ci.problem == nil ? 0 : 40) - (draft?.findings.isEmpty ?? true ? 0 : 30)
+        var height: CGFloat = 118 - (readFromScreen ? 20 : 0) - (model.intake.screenText?.problem == nil ? 0 : 34)
+        if let ci = model.intake.ciImport {
+            height -= (ci.problem == nil ? 0 : 40) + (draft?.findings.isEmpty ?? true ? 0 : 30)
+        } else if model.intake.screenText?.isBusy == true {
+            height -= draft?.findings.isEmpty ?? true ? 0 : 30
+        }
+        return height
+    }
+
+    private var readFromScreen: Bool {
+        model.intake.sourceName == ScreenTextRecognizer.sourceName && !model.intake.diagnostic.isEmpty
+    }
+
+    private func screenTextRow(_ screen: ScreenTextState) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small).accessibilityHidden(true)
+                Text(screen.isReading ? "Reading text on this Mac…" : "Pick a window or screen…")
+                    .foregroundStyle(Theme.textSecondary)
+                Spacer()
+                Button("Cancel") { model.cancelScreenText() }.buttonStyle(PanelButtonStyle(kind: .quiet))
+            }
+            // Start Repair still works meanwhile, so the warning has to stay visible.
+            if let d = draft { redactButton(d) }
+        }
+        .font(.system(size: 11))
     }
 
     private func sizeLabel(_ d: DiagnosticDraft) -> some View {
