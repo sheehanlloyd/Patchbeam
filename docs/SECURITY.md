@@ -8,6 +8,14 @@
 - **Check commands run repository code.** The user must approve the exact argv. Approval is cleared whenever the command changes. It runs without a shell, in the worktree, with a minimal environment, a timeout and capped output.
 - **A worktree is not a sandbox.** It isolates Git checkout state only. The agent's own runtime (Claude Code) can read other files or use the network under its own policy. Patchbeam narrows that policy (`--tools Read,Edit,Write`, `--restricted`, no MCP, no settings sources) but can't enforce it.
 
+## Terminal helper
+`patchbeam` talks to the running app over a Unix socket. There is no network listener.
+
+- The socket is in an owner-only (0700) folder in Patchbeam's data folder, with mode 0600. Both ends check the other's user ID before anything is sent. A linked or foreign-owned folder or socket is refused.
+- There are three operations: capture text, open the panel, list repairs. None can run a command, start, approve, apply or discard anything, or make the app read a file. The tool reads the file itself and sends the text, which is treated like a paste.
+- Messages carry a version, are decoded strictly, and are limited to 1 MiB. Stalled clients time out and only a few connections are served at once.
+- **Limit:** any program running as you can use the socket. It could put misleading text in the intake (with `--replace`, over your own), pick a repository there, or read repair titles and repository names. It still can't start a repair or approve a check, so read the box before you do. A repository you approved a check for before comes back with that approval, as it does when you pick it in the app.
+
 ## Threats and mitigations (PRD §14.3)
 
 | Threat | Mitigation in this build | Residual risk |
@@ -22,4 +30,4 @@
 | Supply chain | No third-party Swift packages; system SQLite; CI actions pinned by SHA | Unsigned preview builds aren't notarized |
 
 ## Not implemented in v1
-Local IPC/socket (no terminal helper yet), telemetry, auto-update. None of these attack surfaces exist in this build.
+Telemetry, auto-update. Neither of these attack surfaces exists in this build.

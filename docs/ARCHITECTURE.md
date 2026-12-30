@@ -43,8 +43,22 @@ flowchart LR
 | `…/Agents` | `AgentAdapter` protocol, `AgentEvent` schema v1 + `EventSequencer`, `ClaudeCodeAdapter` + `ClaudeStreamParser`, `DemoAgentAdapter`, `FixtureLibrary`, `RepairPrompt`. |
 | `…/Orchestration` | `RepairOrchestrator`: the golden-path pipeline, user actions, launch reconciliation. |
 | `…/Infrastructure` | `ProcessRunner` (posix_spawn, own process group, capped output, timeout/cancel), `AppPaths`, `MinimalEnvironment`, `PathSafety`, `PatchbeamError`. |
+| `…/LocalIPC` | The terminal helper's protocol, socket checks, server and client. |
 | `Sources/PatchbeamApp` | Panel/controller, hotkey (Carbon), status item, views, settings, onboarding, `EvidenceRecorder`, `AutoDemo`. |
 | `Sources/PatchbeamCLI` | `patchbeam-cli demo --headless`, `probe`, `run`. |
+| `Sources/PatchbeamHelper` | The `patchbeam` terminal tool (built as `patchbeam-helper`). |
+
+## Terminal helper
+
+`patchbeam capture [file] [--repo <path>] [--replace]`, `patchbeam open` and `patchbeam status [--json]` talk to the running app. The tool doesn't launch it. `patchbeam --help` lists the exit codes.
+
+It ships inside the app. To put it on your `PATH`, make a link yourself in any folder that's already there (Patchbeam never writes outside its own folders or edits shell files):
+
+```sh
+ln -s /Applications/Patchbeam.app/Contents/Helpers/patchbeam ~/.local/bin/patchbeam
+```
+
+Each connection carries one request and one response, each a 4-byte big-endian length followed by JSON with `version: 1`. The socket is `<data folder>/ipc/app.sock`; if that path is too long for macOS, a folder named from its hash in your per-user temp directory is used instead. The SwiftPM product is `patchbeam-helper` because `patchbeam` and the app's `Patchbeam` would be the same file on a case-insensitive disk.
 
 ## Capsule lifecycle
 

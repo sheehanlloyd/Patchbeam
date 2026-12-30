@@ -8,6 +8,8 @@ let package = Package(
         .library(name: "PatchbeamCore", targets: ["PatchbeamCore"]),
         .executable(name: "Patchbeam", targets: ["PatchbeamApp"]),
         .executable(name: "patchbeam-cli", targets: ["PatchbeamCLI"]),
+        // The `patchbeam` terminal tool. Not named that because `Patchbeam` already is.
+        .executable(name: "patchbeam-helper", targets: ["PatchbeamHelper"]),
     ],
     targets: [
         // All domain logic. No SwiftUI/AppKit imports so it is testable headless.
@@ -28,9 +30,15 @@ let package = Package(
             dependencies: ["PatchbeamCore"],
             path: "Sources/PatchbeamCLI"
         ),
+        // Talks to the running app; copied to Contents/Helpers/patchbeam by scripts/build.sh.
+        .executableTarget(
+            name: "PatchbeamHelper",
+            dependencies: ["PatchbeamCore"],
+            path: "Sources/PatchbeamHelper"
+        ),
         .testTarget(
             name: "PatchbeamCoreTests",
-            dependencies: ["PatchbeamCore"],
+            dependencies: ["PatchbeamCore", "PatchbeamHelper"],
             path: "Tests/PatchbeamCoreTests"
         ),
     ],

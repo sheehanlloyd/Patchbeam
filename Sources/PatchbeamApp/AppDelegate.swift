@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var onboardingWindow: NSWindow?
     private var hideItem: NSMenuItem?
     private var approvalItem: NSMenuItem?
+    private var helperServer: IPCServer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
@@ -27,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         resumeShortcut()
         Task {
             await model.bootstrap()
+            helperServer = model.startTerminalHelper { [weak self] in self?.panel?.hidden = false }
             if !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") || ProcessInfo.processInfo.arguments.contains("--onboarding") {
                 showOnboarding()
             }
@@ -54,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         hotKey.unregister()
+        helperServer?.stop()
     }
 
     // MARK: Global shortcut
