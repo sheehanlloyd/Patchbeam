@@ -1,6 +1,7 @@
 # Privacy
 
 - **No account, no telemetry, no analytics.** Patchbeam makes no network requests of its own.
+- **CI log import:** only if you use **From CI…** in Intake. When you paste a GitHub Actions link and press **Fetch**, Patchbeam runs your own GitHub CLI (`gh`), which contacts GitHub with your sign-in to read that run's failed log. Pasting a link alone does nothing. Patchbeam never reads your GitHub token, and doesn't pass `GH_TOKEN` or `GITHUB_TOKEN` to `gh`. The log lands in the editable diagnostic box, and goes to an agent only if you then start a repair.
 - **What leaves your Mac:** only what the coding agent *you* select sends to *its* provider, under your provider account. That's the diagnostic text you reviewed in Intake, plus whatever files the agent reads in the worktree. The scripted DemoAgent sends nothing anywhere.
 - **What Patchbeam reads:** the folders you choose (never a disk scan), the clipboard only when you click **Paste**, and files you drop or choose.
 - **macOS permissions requested:** none. No Accessibility, Screen Recording, Full Disk Access, microphone or camera access. The global shortcut uses the Carbon hot-key API, which needs no permission.

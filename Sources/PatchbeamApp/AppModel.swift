@@ -30,6 +30,8 @@ struct IntakeState {
     var runBaseline = true
     var showAdvanced = false
     var isDemo = false
+    /// Non-nil while the "From CI…" link field is open.
+    var ciImport: CIImportState?
 
     var draft: DiagnosticDraft? { try? DiagnosticIntake.fromText(diagnostic, sourceName: sourceName) }
     var parsedCheck: Result<[String], PatchbeamError> {
@@ -77,6 +79,7 @@ final class AppModel {
     }
 
     @ObservationIgnored private(set) var orchestrator: RepairOrchestrator?
+    @ObservationIgnored var ciImportTask: Task<Void, Never>?
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     let paths = AppPaths.standard()
     /// The user's own repository while the demo stands in for it; the next empty intake restores it.
@@ -196,6 +199,7 @@ final class AppModel {
     func escape() {
         if pendingConfirmation != nil { pendingConfirmation = nil; return }
         if message != nil { message = nil; return }
+        if presentation == .intake && intake.ciImport != nil { cancelCIImport(); return }
         if presentation == .intake && !capsules.isEmpty { presentation = .expanded; return }
         collapse()
     }
