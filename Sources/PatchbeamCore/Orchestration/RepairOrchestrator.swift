@@ -302,6 +302,11 @@ public actor RepairOrchestrator {
             isPaused = true
             pauseReason = "\(c.providerDisplayName): \(c.lastError?.message ?? "unavailable")"
         }
+        // It never left the line, so saving it must have failed. Trying again at once would loop.
+        if let c = cache[id], c.isWaiting, !isPaused {
+            isPaused = true
+            pauseReason = "\(c.title) couldn't be started."
+        }
         sessions[id] = nil
         tasks[id] = nil
         turns.release(id)
@@ -925,7 +930,8 @@ public actor RepairOrchestrator {
                 outcome = try await applier.apply(patchFile: URL(fileURLWithPath: patch.diffPath), changedFiles: patch.changedFiles,
                                                   repoRoot: URL(fileURLWithPath: c.repoRoot), expectedBase: base)
             } catch {
-                if let other { try? await setOtherApplied(other, nil) }
+                // Only a clear "nothing was changed" frees the other attempt.
+                if let other, (error as? PatchbeamError)?.code != .applyUnconfirmed { try? await setOtherApplied(other, nil) }
                 throw error
             }
             try await move(id, to: .applied) { $0.rollbackCommand = outcome.rollbackCommand }
@@ -942,7 +948,7 @@ public actor RepairOrchestrator {
     private func checkOtherAttempt(_ id: UUID) throws {
         let other = mate(of: id)
         if cache[id]?.otherAttemptApplied == true || other?.status == .applied {
-            throw PatchbeamError(.otherAttemptApplied, "The other attempt from this comparison was applied, so this one can't be.",
+            throw PatchbeamError(.otherAttemptApplied, "The other attempt from this comparison was applied, or may have been, so this one can't be.",
                                  recovery: "You can still review it, keep it or discard it.")
         }
         if let other, other.status.isActive || turns.held.contains(other.id) {

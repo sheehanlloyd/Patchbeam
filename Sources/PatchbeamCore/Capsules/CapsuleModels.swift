@@ -327,7 +327,7 @@ public struct Capsule: Codable, Sendable, Equatable, Identifiable {
     public var attemptName: String? { comparisonSide.map { "Attempt \($0.rawValue)" } }
     /// Says in summaries and exports that this record is one of two.
     public var comparisonNote: String? {
-        attemptName.map { "\($0) of two made for the same problem; this covers only this one." + (otherAttemptApplied == true ? " The other attempt was applied." : "") }
+        attemptName.map { "\($0) of two made for the same problem; this covers only this one." + (otherAttemptApplied == true ? " The other attempt was applied, or may have been." : "") }
     }
     public var shortID: String { String(id.uuidString.lowercased().prefix(8)) }
     public var canRetry: Bool { status == .reviewReadyFailed && attemptCount < Capsule.maxAttempts }

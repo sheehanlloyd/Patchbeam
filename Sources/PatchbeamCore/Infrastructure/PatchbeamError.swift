@@ -14,6 +14,7 @@ public struct PatchbeamError: Error, Sendable, Equatable, CustomStringConvertibl
         case destinationDirty = "PB-APPLY-DIRTY"
         case applyConflict = "PB-APPLY-CONFLICT"
         case applyInProgress = "PB-APPLY-BUSY"
+        case applyUnconfirmed = "PB-APPLY-UNSURE"
         case otherAttemptApplied = "PB-APPLY-OTHER"
         case fingerprintMismatch = "PB-PROOF-STALE"
         case invalidTransition = "PB-STATE"

@@ -289,6 +289,34 @@ struct CompareTests {
         #expect(await reopened.capsule(other)?.status == .discarded)
     }
 
+    /// Only "nothing was changed" may free the other attempt, so the two endings need different codes.
+    @Test func applyTellsUntouchedFromUnconfirmed() async throws {
+        let e = try await env()
+        let p = try await pair(e)
+        try await finish(e, p.a)
+        try await finish(e, p.b)
+        let c = try #require(await e.o.capsule(p.a))
+        let patch = try #require(c.patch)
+        let original = try source(e)
+
+        func apply(failing step: String) async throws {
+            let fake = e.paths.root.appendingPathComponent("git-\(UUID().uuidString)")
+            let script = """
+            #!/bin/sh
+            case "$*" in \(step)) echo "scripted failure" >&2; exit 1;; esac
+            exec "\(e.git.executable.path)" "$@"
+            """
+            try Data(script.utf8).write(to: fake)
+            chmod(fake.path, 0o755)
+            _ = try await ApplyService(git: GitClient(executable: fake)).apply(
+                patchFile: URL(fileURLWithPath: patch.diffPath), changedFiles: patch.changedFiles, repoRoot: e.repo, expectedBase: c.baseCommit!)
+        }
+        await refused(.applyConflict) { try await apply(failing: "*--check*) ;; *apply*") }
+        #expect(try source(e) == original)
+        await refused(.applyUnconfirmed) { try await apply(failing: "*-R*--check*") }
+        #expect(try source(e) != original)
+    }
+
     @Test func aPairWaitsMovesAndLeavesAsOne() async throws {
         let e = try await env()
         let holder = try await e.o.submit(draft(e.repo)).capsule.id

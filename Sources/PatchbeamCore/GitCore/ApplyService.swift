@@ -59,21 +59,33 @@ public actor ApplyService {
         }
 
         // 4. Apply to the working tree only (no index, no commit).
-        let applied = try await git.run(applyArgs + [patchFile.path], in: repoRoot)
+        let applied: ProcessResult
+        do {
+            applied = try await git.run(applyArgs + [patchFile.path], in: repoRoot)
+        } catch {
+            throw unconfirmed(String(describing: error))
+        }
         guard applied.succeeded else {
-            throw PatchbeamError(.applyConflict, "Git refused to apply the patch.", detail: applied.stderrString)
+            let after = try? await git.checked(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--"] + touched, in: repoRoot)
+            guard after?.isEmpty == true else { throw unconfirmed(applied.stderrString) }
+            throw PatchbeamError(.applyConflict, "Git refused to apply the patch; nothing was changed.", detail: applied.stderrString)
         }
 
         // 5. Post-apply verification: the reverse patch must apply, proving the exact patch is present.
-        let verify = try await git.run(applyArgs + ["-R", "--check", patchFile.path], in: repoRoot)
-        guard verify.succeeded else {
-            throw PatchbeamError(.applyConflict, "Patch applied but post-apply verification failed. Review your working tree.",
-                                 detail: verify.stderrString)
+        let verify = try? await git.run(applyArgs + ["-R", "--check", patchFile.path], in: repoRoot)
+        guard let verify, verify.succeeded else {
+            throw unconfirmed(verify?.stderrString ?? "The check couldn't run.")
         }
         return ApplyOutcome(
             appliedFiles: changedFiles.map(\.path),
             patchPath: patchFile.path,
             rollbackCommand: ["git", "apply", "-R", "--binary", patchFile.path]
         )
+    }
+
+    /// Git had already been asked to write, so nobody may assume the working tree is untouched.
+    private func unconfirmed(_ detail: String) -> PatchbeamError {
+        PatchbeamError(.applyUnconfirmed, "The patch may have been applied, but Patchbeam couldn't confirm it.",
+                       recovery: "Review your working tree before doing anything else.", detail: detail)
     }
 }
