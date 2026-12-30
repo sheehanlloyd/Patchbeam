@@ -65,7 +65,7 @@ Measured on 27 December 2026 on a MacBook Pro (M4 Pro, macOS 26.5.1), release bu
 | First fix is wrong, one retry | 10 of 10 | 2.20 s | 2.13–2.55 s |
 | Agent asks for permission | 10 of 10 | 1.50 s | 1.47–1.81 s |
 
-The three sets ran at the same time. The app's panel was up 63–107 ms after launch code started (5 launches). Left idle for 40 s it used about 0.01 s of CPU time and 56 MB of memory. The test suite has 124 tests, all passing. More detail is in the [quality report](docs/QUALITY_REPORT.md).
+The three sets ran at the same time. The app's panel was up 63–107 ms after launch code started (5 launches). Left idle for 40 s it used about 0.01 s of CPU time and 56 MB of memory. The test suite has 151 tests, all passing. More detail is in the [quality report](docs/QUALITY_REPORT.md).
 
 ### About the recordings
 
@@ -205,7 +205,7 @@ The SwiftUI panel sends intent to the orchestrator. The orchestrator creates a w
 
 ```bash
 ./scripts/bootstrap.sh --check        # prerequisites; installs nothing
-./scripts/test.sh                     # 124 tests: unit, Git integration, golden path, provider contracts
+./scripts/test.sh                     # 151 tests: unit, Git integration, golden path, provider contracts
 ./scripts/fixture-demo.sh --headless  # also: --scenario wrongFixThenFix | approval
 ./scripts/build.sh release            # app bundle + CLI
 ./scripts/record-demo.sh              # re-record docs/media from the real app
@@ -219,7 +219,9 @@ CI runs the same commands on `macos-15` for every push and PR. Problems? See [do
 
 **What does it cost?** Patchbeam is free (MIT). Real repairs use your own provider account. Each run is capped with `--max-budget-usd` (default $1.00, Settings → Agents).
 
-**Can I use Cursor, VS Code or Zed?** Yes, for review. **Open in Editor** opens the worktree in Cursor, VS Code, Zed or Xcode (whichever is installed, or the one you pick). For the repair itself, Patchbeam drives Claude Code.
+**Can I start from a failed CI run?** Yes. Choose **From CI…**, paste the link to a failed GitHub Actions run and press Fetch. It uses your own GitHub CLI (`gh`), so that needs to be installed and signed in.
+
+**Can I use Cursor, VS Code or Zed?** Yes, for review. **Open in Editor** opens the worktree in Cursor, VS Code, Zed or Xcode (whichever is installed, or the one you pick), at the first changed line where the editor supports it. For the repair itself, Patchbeam drives Claude Code.
 
 **How do I remove all data?** Settings → Privacy → Delete All Local History, or delete `~/Library/Application Support/Patchbeam`. See [PRIVACY.md](docs/PRIVACY.md).
 
