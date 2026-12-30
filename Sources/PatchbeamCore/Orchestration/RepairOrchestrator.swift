@@ -390,7 +390,8 @@ public actor RepairOrchestrator {
             changed.append(c)
         }
         try await store.saveAll(changed)
-        for c in changed { publish(.capsule(c)) }
+        // One may have started while the new order was being saved, so publish what it is now.
+        for c in changed { if let now = cache[c.id] { publish(.capsule(now)) } }
         publishQueue()
     }
 
