@@ -242,6 +242,9 @@ public struct ApprovalRequest: Codable, Sendable, Equatable, Identifiable {
 
 public enum ApprovalDecision: String, Codable, Sendable { case allowOnce, deny }
 
+/// Which of the two attempts in a comparison a repair is. A label only; neither is preferred.
+public enum ComparisonSide: String, Codable, Sendable, CaseIterable { case a = "A", b = "B" }
+
 public struct Capsule: Codable, Sendable, Equatable, Identifiable {
     public var id: UUID
     public var projectID: UUID
@@ -278,6 +281,12 @@ public struct Capsule: Codable, Sendable, Equatable, Identifiable {
     public var queuePosition: Int?
     /// Kept with the repair so a waiting one still has them after a restart.
     public var runOptions: RunOptions?
+    /// Shared by the two attempts the user asked for on one problem. Nil for an ordinary repair.
+    public var comparisonID: UUID?
+    public var comparisonSide: ComparisonSide?
+    /// Set once the other attempt is applied (or being applied), so this one never can be. It is kept
+    /// here, not looked up, because the other attempt's record may be deleted later.
+    public var otherAttemptApplied: Bool?
 
     public static let maxAttempts = 2  // one initial attempt + one user-approved retry (PRD §6 Journey C)
 
@@ -314,6 +323,12 @@ public struct Capsule: Codable, Sendable, Equatable, Identifiable {
         self.warnings = []
     }
 
+    /// "Attempt A", or nil for an ordinary repair.
+    public var attemptName: String? { comparisonSide.map { "Attempt \($0.rawValue)" } }
+    /// Says in summaries and exports that this record is one of two.
+    public var comparisonNote: String? {
+        attemptName.map { "\($0) of two made for the same problem; this covers only this one." + (otherAttemptApplied == true ? " The other attempt was applied." : "") }
+    }
     public var shortID: String { String(id.uuidString.lowercased().prefix(8)) }
     public var canRetry: Bool { status == .reviewReadyFailed && attemptCount < Capsule.maxAttempts }
     public var isWaiting: Bool { status == .ready && queuePosition != nil }

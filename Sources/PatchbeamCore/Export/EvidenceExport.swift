@@ -37,6 +37,8 @@ public struct EvidenceReport: Codable, Sendable, Equatable {
     public var checks: [Check]
     public var warnings: [String]
     public var diff: String
+    /// Set for one of two attempts at the same problem.
+    public var comparison: String?
 }
 
 public enum EvidenceExport {
@@ -87,7 +89,8 @@ public enum EvidenceExport {
             changedFiles: files,
             checks: checks,
             warnings: capsule.warnings.map(clean),
-            diff: clean(diff))
+            diff: clean(diff),
+            comparison: capsule.comparisonNote)
     }
 
     public static func json(capsule: Capsule, records: [VerificationRecord], diff: String,
@@ -117,6 +120,9 @@ public enum EvidenceExport {
             "## Changed files",
             "",
         ]
+        if let comparison = r.comparison, let at = lines.firstIndex(of: "## Changed files") {
+            lines.insert("- Comparison: \(comparison)", at: at - 1)
+        }
         if r.changedFiles.isEmpty { lines.append("None.") }
         for f in r.changedFiles {
             let counts = f.isBinary ? "binary" : "+\(f.additions ?? 0) −\(f.deletions ?? 0)"

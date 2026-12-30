@@ -5,15 +5,22 @@ import Foundation
 struct RunTurns {
     private(set) var held: Set<UUID> = []
 
-    /// `live` are the repairs whose status says something may be running. Today any one of
-    /// them, or any held turn, keeps everything else out.
-    func admits(_ id: UUID, live: Set<UUID>) -> Bool {
-        held.isEmpty && live.isEmpty
+    /// `live` are the repairs whose status says something may be running; `pair` names the comparison
+    /// a repair belongs to. One repair runs at a time. The only two that may ever be active together
+    /// are the two attempts of one comparison, so never two unrelated ones and never three.
+    func admits(_ ids: [UUID], live: Set<UUID>, pair: (UUID) -> UUID?) -> Bool {
+        let occupied = held.union(live)
+        guard !ids.isEmpty, Set(ids).count == ids.count, occupied.isDisjoint(with: ids) else { return false }
+        let all = Array(occupied.union(ids))
+        if all.count == 1 { return true }
+        guard all.count == 2, let first = pair(all[0]) else { return false }
+        return pair(all[1]) == first
     }
 
-    mutating func claim(_ id: UUID, live: Set<UUID>) -> Bool {
-        guard admits(id, live: live) else { return false }
-        held.insert(id)
+    /// All of `ids` or none of them.
+    mutating func claim(_ ids: [UUID], live: Set<UUID>, pair: (UUID) -> UUID?) -> Bool {
+        guard admits(ids, live: live, pair: pair) else { return false }
+        held.formUnion(ids)
         return true
     }
 

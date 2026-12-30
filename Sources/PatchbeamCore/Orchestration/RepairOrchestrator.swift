@@ -56,6 +56,10 @@ public actor RepairOrchestrator {
     private var isPaused = false
     private var pauseReason: String?
     private var publishedQueue = QueueState()
+    /// Comparisons with an apply in progress.
+    private var applying: Set<UUID> = []
+    /// The last worktree change asked for. `git worktree` commands on one repository run one at a time.
+    private var worktreeTail: Task<Void, Never>?
 
     public init(paths: AppPaths = .standard(), adapters: [any AgentAdapter], verifier: VerificationRunner = VerificationRunner()) async throws {
         try paths.ensureExists()
@@ -70,6 +74,9 @@ public actor RepairOrchestrator {
         self.adapters = Dictionary(adapters.map { ($0.descriptor.id, $0) }, uniquingKeysWith: { a, _ in a })
         for c in try await store.allCapsules() { cache[c.id] = c }
         for c in try await store.readyCapsules() { cache[c.id] = c }
+        for comparison in Set(cache.values.compactMap(\.comparisonID)) {
+            for c in try await store.capsules(comparisonID: comparison) { cache[c.id] = c }
+        }
         // Nothing starts by itself after a launch, however the last run ended.
         if !line.isEmpty {
             isPaused = true
@@ -190,6 +197,18 @@ public actor RepairOrchestrator {
     // MARK: Lifecycle
 
     public func createCapsule(_ draft: RepairDraft) async throws -> Capsule {
+        let c = try await buildCapsule(draft)
+        try await persist(c, from: nil)
+        await announceCreated(c)
+        return c
+    }
+
+    private func announceCreated(_ c: Capsule) async {
+        await host(c.id, .preparing, "Repair created for \(c.repoDisplayName) with \(c.providerDisplayName)")
+    }
+
+    /// Every check a new repair has to pass, without saving the repair itself.
+    private func buildCapsule(_ draft: RepairDraft) async throws -> Capsule {
         guard let adapter = adapters[draft.providerID] else {
             throw PatchbeamError(.providerMissing, "Unknown provider \(draft.providerID).")
         }
@@ -217,8 +236,6 @@ public actor RepairOrchestrator {
         if draft.recipe == nil { c.warnings.append("Not verified — no check configured.") }
         if diag.truncated { c.warnings.append("The diagnostic was over \(DiagnosticIntake.maxBytes / 1000) KB; the middle was omitted.") }
         try CapsuleStateMachine.transition(&c, to: .ready)
-        try await persist(c, from: nil)
-        await host(c.id, .preparing, "Repair created for \(snapshot.displayName) with \(adapter.descriptor.displayName)")
         return c
     }
 
@@ -227,6 +244,7 @@ public actor RepairOrchestrator {
         guard let c = cache[id], c.status == .ready else {
             throw PatchbeamError(.invalidTransition, "This repair can't be started from its current state.")
         }
+        try refuseHalf(id)
         try claimTurn(id)
         launch(id) { await self.runPipeline(id, retryEvidence: nil) }
     }
@@ -238,7 +256,7 @@ public actor RepairOrchestrator {
     /// Check and claim with no suspension in between.
     private func claimTurn(_ id: UUID) throws {
         let live = liveIDs
-        guard turns.claim(id, live: live) else {
+        guard turns.claim([id], live: live, pair: comparison) else {
             if turns.held.contains(id) {
                 throw PatchbeamError(.invalidTransition, "Patchbeam is still working on this repair.", recovery: "Try again in a moment.")
             }
@@ -247,6 +265,21 @@ public actor RepairOrchestrator {
                                  recovery: "Patchbeam runs one repair at a time. Stop it or wait for review.")
         }
         publishQueue()
+    }
+
+    private func comparison(_ id: UUID) -> UUID? { cache[id]?.comparisonID }
+
+    /// The other attempt of a comparison, if its record still exists.
+    private func mate(of id: UUID) -> Capsule? {
+        guard let key = comparison(id) else { return nil }
+        return cache.values.first { $0.comparisonID == key && $0.id != id }
+    }
+
+    /// Two attempts only start together, from one base. A lone survivor is an ordinary repair.
+    private func refuseHalf(_ id: UUID) throws {
+        guard mate(of: id) == nil else {
+            throw PatchbeamError(.invalidTransition, "The two attempts of a comparison start together.")
+        }
     }
 
     /// Runs work for a claimed turn and gives the turn back when it ends.
@@ -285,9 +318,23 @@ public actor RepairOrchestrator {
         }
     }
 
+    /// The line as the user sees it: the two attempts of a comparison are one entry, A first.
+    private var entries: [[UUID]] {
+        var order: [UUID] = []
+        var members: [UUID: [Capsule]] = [:]
+        for c in line {
+            let key = c.comparisonID ?? c.id
+            if members[key] == nil { order.append(key) }
+            members[key, default: []].append(c)
+        }
+        return order.map { key in
+            (members[key] ?? []).sorted { ($0.comparisonSide?.rawValue ?? "") < ($1.comparisonSide?.rawValue ?? "") }.map(\.id)
+        }
+    }
+
     public func queueState() -> QueueState {
         var state = QueueState()
-        state.waiting = line.map(\.id).filter { !turns.held.contains($0) }
+        state.waiting = entries.filter { turns.held.isDisjoint(with: $0) }.compactMap(\.first)
         state.isPaused = isPaused
         state.pauseReason = pauseReason
         state.isBusy = !turns.held.isEmpty || !liveIDs.isEmpty
@@ -303,9 +350,127 @@ public actor RepairOrchestrator {
     }
 
     private func startNextIfFree() {
-        guard !isPaused, let next = line.first, turns.claim(next.id, live: liveIDs) else { return }
+        guard !isPaused, let next = entries.first, turns.claim(next, live: liveIDs, pair: comparison) else { return }
         publishQueue()
-        launch(next.id) { await self.runQueued(next.id) }
+        if next.count > 1 {
+            launchPair(next, queued: true)
+        } else {
+            launch(next[0]) { await self.runQueued(next[0]) }
+        }
+    }
+
+    // MARK: Comparisons
+
+    /// Both turns are already claimed. One gate reads the repository once for the two of them.
+    private func launchPair(_ ids: [UUID], queued: Bool) {
+        let gate = Task { try await self.openPair(ids, queued: queued) }
+        for id in ids { launch(id) { await self.runHalf(id, gate) } }
+    }
+
+    /// Pins one base for both attempts. Nil means a queued pair has to stay in line.
+    private func openPair(_ ids: [UUID], queued: Bool) async throws -> RepositorySnapshot? {
+        if queued {
+            for id in ids {
+                guard let c = cache[id] else { return nil }
+                let availability = await adapters[c.providerID]?.probe()
+                guard !isPaused, ids.allSatisfy({ cache[$0]?.isWaiting == true }) else { return nil }
+                guard availability?.isReady == true else {
+                    isPaused = true
+                    pauseReason = "\(c.providerDisplayName): \(availability?.message ?? "not available")"
+                    publishQueue()
+                    return nil
+                }
+            }
+        }
+        // Both leave the line in one write, so a crash can't leave one waiting to start from a later commit.
+        try await mutateTogether(ids) { c in
+            c.queuePosition = nil
+            try CapsuleStateMachine.transition(&c, to: .preparingWorktree)
+        }
+        guard let root = ids.lazy.compactMap({ self.cache[$0]?.repoRoot }).first else { return nil }
+        let snapshot = try await inspector.inspect(URL(fileURLWithPath: root))
+        guard let head = snapshot.head else {
+            throw PatchbeamError(.unbornHead, "This repository has no commits yet, so there's no base to repair from.")
+        }
+        try await mutateTogether(ids) { c in
+            c.baseCommit = head
+            c.baseBranch = snapshot.branch
+        }
+        return snapshot
+    }
+
+    private func runHalf(_ id: UUID, _ gate: Task<RepositorySnapshot?, any Error>) async {
+        do {
+            guard let snapshot = try await gate.value else { return }
+            guard !isCancelling(id) else { try await move(id, to: .cancelled); return }
+            await runPipeline(id, retryEvidence: nil, pinned: snapshot)
+        } catch let e as PatchbeamError {
+            await fail(id, e)
+        } catch {
+            await fail(id, PatchbeamError(.providerFailed, "The repair stopped unexpectedly.", detail: String(describing: error)))
+        }
+    }
+
+    /// `mutate` for both attempts at once: the cache changes before the first suspension and the store
+    /// writes them in one transaction.
+    private func mutateTogether(_ ids: [UUID], _ body: (inout Capsule) throws -> Void) async throws {
+        var changes: [(capsule: Capsule, from: CapsuleStatus?)] = []
+        let previous = ids.compactMap { cache[$0] }
+        for var c in previous {
+            let from = c.status
+            try body(&c)
+            c.updatedAt = Date()
+            changes.append((c, from))
+        }
+        for change in changes { cache[change.capsule.id] = change.capsule }
+        do {
+            try await store.saveTogether(changes)
+        } catch {
+            for (change, old) in zip(changes, previous) where cache[old.id] == change.capsule { cache[old.id] = old }
+            throw error
+        }
+        for change in changes { publish(.capsule(change.capsule)) }
+        publishQueue()
+    }
+
+    /// Two attempts at one problem: both are created, or neither is. They start together if nothing
+    /// is running or waiting, and otherwise wait in line as one entry.
+    public func submitPair(_ draft: RepairDraft) async throws -> (a: Capsule, b: Capsule, outcome: Submission) {
+        try checkRoom()
+        let key = UUID()
+        var pair: [Capsule] = []
+        for side in ComparisonSide.allCases {
+            var c = try await buildCapsule(draft)
+            c.comparisonID = key
+            c.comparisonSide = side
+            pair.append(c)
+        }
+        // No suspension from here until both are claimed or in line.
+        try checkRoom()
+        let ids = pair.map(\.id)
+        let position = entries.count + 1
+        let wasEmpty = line.isEmpty
+        for c in pair { cache[c.id] = c }
+        let startNow = wasEmpty && turns.claim(ids, live: liveIDs, pair: comparison)
+        if !startNow {
+            let next = (line.last?.queuePosition ?? 0) + 1
+            for i in pair.indices { pair[i].queuePosition = next; cache[pair[i].id] = pair[i] }
+        }
+        do {
+            try await store.saveTogether(pair.map { ($0, nil) })
+        } catch {
+            for id in ids { cache[id] = nil; if startNow { turns.release(id) } }
+            publishQueue()
+            throw error
+        }
+        for id in ids { if let c = cache[id] { publish(.capsule(c)) } }
+        publishQueue()
+        for c in pair {
+            await announceCreated(c)
+            if !startNow { await host(c.id, .preparing, "Added to the queue") }
+        }
+        if startNow { launchPair(ids, queued: false) } else { startNextIfFree() }
+        return (pair[0], pair[1], startNow ? .started : .waiting(position: position))
     }
 
     /// The repository is inspected and its HEAD read by the pipeline, so only the provider is checked here.
@@ -324,7 +489,7 @@ public actor RepairOrchestrator {
     }
 
     private func checkRoom() throws {
-        guard line.count < QueueState.capacity else {
+        guard entries.count < QueueState.capacity else {
             throw PatchbeamError(.invalidTransition, "The queue is full (\(QueueState.capacity) repairs are waiting).",
                                  recovery: "Remove one, or wait for the next one to start.")
         }
@@ -336,14 +501,15 @@ public actor RepairOrchestrator {
         guard var c = cache[id], c.status == .ready, c.queuePosition == nil, !turns.held.contains(id) else {
             throw PatchbeamError(.invalidTransition, "This repair can't be started from its current state.")
         }
-        if line.isEmpty && turns.admits(id, live: liveIDs) {
+        try refuseHalf(id)
+        if line.isEmpty && turns.admits([id], live: liveIDs, pair: comparison) {
             try await start(id)
             return .started
         }
         try checkRoom()
         c.queuePosition = (line.last?.queuePosition ?? 0) + 1
         c.updatedAt = Date()
-        let position = line.count + 1
+        let position = entries.count + 1
         try await persist(c, from: c.status)
         await host(id, .preparing, "Added to the queue")
         startNextIfFree()
@@ -376,18 +542,22 @@ public actor RepairOrchestrator {
         publishQueue()
     }
 
-    /// Move a waiting repair earlier (-1) or later (+1).
+    /// Move a waiting repair earlier (-1) or later (+1). A comparison moves as one.
     public func moveWaiting(_ id: UUID, by offset: Int) async throws {
+        let entries = entries
         var order = queueState().waiting
-        guard let from = order.firstIndex(of: id), order.indices.contains(from + offset) else { return }
+        guard let lead = entries.first(where: { $0.contains(id) })?.first,
+              let from = order.firstIndex(of: lead), order.indices.contains(from + offset) else { return }
         order.swapAt(from, from + offset)
         let positions = order.compactMap { cache[$0]?.queuePosition }.sorted()
         var changed: [Capsule] = []
-        for (waiting, position) in zip(order, positions) {
-            guard var c = cache[waiting], c.queuePosition != position else { continue }
-            c.queuePosition = position
-            cache[waiting] = c
-            changed.append(c)
+        for (entry, position) in zip(order, positions) {
+            for member in entries.first(where: { $0.first == entry }) ?? [] {
+                guard var c = cache[member], c.queuePosition != position else { continue }
+                c.queuePosition = position
+                cache[member] = c
+                changed.append(c)
+            }
         }
         try await store.saveAll(changed)
         // One may have started while the new order was being saved, so publish what it is now.
@@ -395,12 +565,13 @@ public actor RepairOrchestrator {
         publishQueue()
     }
 
-    /// Nothing has been created for a waiting repair, so only its record goes.
+    /// Nothing has been created for a waiting repair, so only its record goes. Both of a comparison go.
     public func removeWaiting(_ id: UUID) async throws {
-        guard cache[id]?.isWaiting == true, !turns.held.contains(id) else {
+        guard cache[id]?.isWaiting == true, let entry = entries.first(where: { $0.contains(id) }),
+              turns.held.isDisjoint(with: entry) else {
             throw PatchbeamError(.invalidTransition, "That repair is no longer waiting.")
         }
-        try await deleteRecord(id)
+        try await deleteRecords(entry)
     }
 
     /// Used before deleting all history, so nothing starts halfway through.
@@ -422,10 +593,11 @@ public actor RepairOrchestrator {
         }
     }
 
-    private func runPipeline(_ id: UUID, retryEvidence: String?) async {
+    /// `pinned` is set for an attempt of a comparison, which is already preparing on that snapshot.
+    private func runPipeline(_ id: UUID, retryEvidence: String?, pinned: RepositorySnapshot? = nil) async {
         do {
             if retryEvidence == nil {
-                try await prepareWorktree(id)
+                try await prepareWorktree(id, pinned: pinned)
             }
             guard !isCancelling(id) else { try await move(id, to: .cancelled); return }
             try await runAgent(id, retryEvidence: retryEvidence)
@@ -443,17 +615,22 @@ public actor RepairOrchestrator {
         }
     }
 
-    private func prepareWorktree(_ id: UUID) async throws {
-        try await move(id, to: .preparingWorktree) { $0.queuePosition = nil }
+    private func prepareWorktree(_ id: UUID, pinned: RepositorySnapshot?) async throws {
+        if pinned == nil { try await move(id, to: .preparingWorktree) { $0.queuePosition = nil } }
         guard let c = cache[id] else { return }
-        let snapshot = try await inspector.inspect(URL(fileURLWithPath: c.repoRoot))
+        let snapshot: RepositorySnapshot
+        if let pinned {
+            snapshot = pinned
+        } else {
+            snapshot = try await inspector.inspect(URL(fileURLWithPath: c.repoRoot))
+        }
         guard let head = snapshot.head else {
             throw PatchbeamError(.unbornHead, "This repository has no commits yet, so there's no base to repair from.")
         }
         if snapshot.isDirty {
             await host(id, .preparing, "Your uncommitted edits are not in this repair worktree.", ["dirtyFiles": String(snapshot.dirtyPaths.count)])
         }
-        let wt = try await worktrees.create(repoRoot: snapshot.root, capsuleID: id, baseCommit: head)
+        let wt = try await oneAtATime { [worktrees] in try await worktrees.create(repoRoot: snapshot.root, capsuleID: id, baseCommit: head) }
         try await mutate(id) { c in
             c.baseCommit = head
             c.baseBranch = snapshot.branch
@@ -486,6 +663,20 @@ public actor RepairOrchestrator {
                 try await mutate(id) { $0.warnings.append("The baseline check modified files; those changes are part of the patch.") }
             }
         }
+    }
+
+    private func oneAtATime<T: Sendable>(_ work: @escaping @Sendable () async throws -> T) async throws -> T {
+        let previous = worktreeTail
+        let task = Task {
+            await previous?.value
+            return try await work()
+        }
+        worktreeTail = Task { _ = try? await task.value }
+        return try await task.value
+    }
+
+    private func removeWorktree(_ c: Capsule, _ info: WorktreeInfo) async throws -> WorktreeManager.RemovalResult {
+        try await oneAtATime { [worktrees] in try await worktrees.remove(repoRoot: URL(fileURLWithPath: c.repoRoot), info: info) }
     }
 
     private func runAgent(_ id: UUID, retryEvidence: String?) async throws {
@@ -700,6 +891,16 @@ public actor RepairOrchestrator {
               let wt = c.worktreePath, let base = c.baseCommit, let patch = c.patch else {
             throw PatchbeamError(.invalidTransition, "Only a reviewed, non-failing patch can be applied.")
         }
+        // Only one attempt of a comparison is ever applied. Refused or claimed before the first suspension.
+        var claim: UUID?
+        defer { if let claim { applying.remove(claim) } }
+        if let key = c.comparisonID {
+            try checkOtherAttempt(id)
+            guard applying.insert(key).inserted else {
+                throw PatchbeamError(.applyInProgress, "An attempt from this comparison is already being applied.", recovery: "Wait for it to finish.")
+            }
+            claim = key
+        }
         // Re-derive the patch now; it must be the exact revision that was reviewed/verified.
         let snap = try await diffs.snapshot(worktree: URL(fileURLWithPath: wt), baseCommit: base, outputDirectory: paths.capsuleDirectory(id))
         if snap.artifact.fingerprint != patch.fingerprint {
@@ -714,8 +915,19 @@ public actor RepairOrchestrator {
             throw PatchbeamError(.fingerprintMismatch, "Previous checks no longer match these files.", recovery: "Re-run verification.")
         }
         do {
-            let outcome = try await applier.apply(patchFile: URL(fileURLWithPath: patch.diffPath), changedFiles: patch.changedFiles,
+            // The other attempt may have been restarted while the patch was being re-read.
+            if c.comparisonID != nil { try checkOtherAttempt(id) }
+            // Saved on the other attempt before Git runs, so it holds after a crash or once this record is gone.
+            let other = mate(of: id)?.id
+            if let other { try await setOtherApplied(other, true) }
+            let outcome: ApplyOutcome
+            do {
+                outcome = try await applier.apply(patchFile: URL(fileURLWithPath: patch.diffPath), changedFiles: patch.changedFiles,
                                                   repoRoot: URL(fileURLWithPath: c.repoRoot), expectedBase: base)
+            } catch {
+                if let other { try? await setOtherApplied(other, nil) }
+                throw error
+            }
             try await move(id, to: .applied) { $0.rollbackCommand = outcome.rollbackCommand }
             await host(id, .done, "Applied \(patch.statsLine) to \(c.repoDisplayName)'s working tree. Nothing was committed.",
                        ["undo": outcome.rollbackCommand.joined(separator: " ")])
@@ -725,6 +937,25 @@ public actor RepairOrchestrator {
             try? await mutate(id) { $0.lastError = PatchbeamErrorInfo(e) }
             throw e
         }
+    }
+
+    private func checkOtherAttempt(_ id: UUID) throws {
+        let other = mate(of: id)
+        if cache[id]?.otherAttemptApplied == true || other?.status == .applied {
+            throw PatchbeamError(.otherAttemptApplied, "The other attempt from this comparison was applied, so this one can't be.",
+                                 recovery: "You can still review it, keep it or discard it.")
+        }
+        if let other, other.status.isActive || turns.held.contains(other.id) {
+            throw PatchbeamError(.invalidTransition, "\(other.attemptName ?? "The other attempt") is still working.",
+                                 recovery: "Stop it or wait for it to finish, then apply.")
+        }
+    }
+
+    /// Leaves `updatedAt` alone: nothing about that attempt's own work changed.
+    private func setOtherApplied(_ id: UUID, _ value: Bool?) async throws {
+        guard var c = cache[id] else { return }
+        c.otherAttemptApplied = value
+        try await persist(c, from: c.status)
     }
 
     public func keep(_ id: UUID) async throws {
@@ -740,7 +971,7 @@ public actor RepairOrchestrator {
         }
         if c.isWaiting { return try await removeWaiting(id) }
         if let wt = c.worktreePath, let branch = c.branchName, let base = c.baseCommit {
-            let result = try await worktrees.remove(repoRoot: URL(fileURLWithPath: c.repoRoot), info: WorktreeInfo(path: wt, branch: branch, baseCommit: base))
+            let result = try await removeWorktree(c, WorktreeInfo(path: wt, branch: branch, baseCommit: base))
             await host(id, .done, result.note ?? "Removed the repair worktree\(result.deletedBranch ? " and branch \(branch)" : "")")
         }
         if c.status != .discarded {
@@ -751,7 +982,7 @@ public actor RepairOrchestrator {
     /// After an apply, optionally remove the now-redundant worktree without changing status.
     public func cleanUpWorktree(_ id: UUID) async throws {
         guard let c = cache[id], c.status == .applied, let wt = c.worktreePath, let branch = c.branchName, let base = c.baseCommit else { return }
-        let result = try await worktrees.remove(repoRoot: URL(fileURLWithPath: c.repoRoot), info: WorktreeInfo(path: wt, branch: branch, baseCommit: base))
+        let result = try await removeWorktree(c, WorktreeInfo(path: wt, branch: branch, baseCommit: base))
         try await mutate(id) { $0.worktreePath = nil }
         await host(id, .done, result.note ?? "Removed the repair worktree")
     }
@@ -759,19 +990,29 @@ public actor RepairOrchestrator {
     /// Delete a capsule's local record and files. Refuses while the worktree still exists.
     public func deleteRecord(_ id: UUID) async throws {
         guard let c = cache[id] else { return }
-        if c.status.isActive || (c.status == .ready && turns.held.contains(id)) || (c.worktreePath.map { FileManager.default.fileExists(atPath: $0) } ?? false) {
+        // Half a comparison can't wait in line on its own.
+        if c.isWaiting, mate(of: id)?.isWaiting == true { return try await removeWaiting(id) }
+        try await deleteRecords([id])
+    }
+
+    private func deleteRecords(_ ids: [UUID]) async throws {
+        let doomed = ids.compactMap { cache[$0] }
+        for c in doomed
+        where c.status.isActive || (c.status == .ready && turns.held.contains(c.id)) || (c.worktreePath.map { FileManager.default.fileExists(atPath: $0) } ?? false) {
             throw PatchbeamError(.invalidTransition, "Discard the worktree before deleting this record.")
         }
         // Out of the cache first, so it can't be started while the store is deleting it.
-        cache[id] = nil
+        for c in doomed { cache[c.id] = nil }
         do {
-            try await store.deleteCapsule(id)
+            try await store.deleteCapsules(doomed.map(\.id))
         } catch {
-            cache[id] = c
+            for c in doomed { cache[c.id] = c }
             throw error
         }
-        try? FileManager.default.removeItem(at: paths.capsuleDirectory(id))
-        publish(.removed(id))
+        for c in doomed {
+            try? FileManager.default.removeItem(at: paths.capsuleDirectory(c.id))
+            publish(.removed(c.id))
+        }
         publishQueue()
     }
 
