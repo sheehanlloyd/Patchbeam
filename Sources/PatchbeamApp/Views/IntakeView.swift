@@ -120,28 +120,23 @@ struct IntakeView: View {
                     .help("Fetch a GitHub Actions log, or read the text in a window you pick")
                     .accessibilityLabel("Import from a CI run link or from a window")
                     Spacer()
-                    if let d = draft {
-                        // With a secret button showing, the size may not fit beside it.
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 8) { sizeLabel(d); redactButton(d) }
-                            redactButton(d)
-                        }
-                    }
+                    if let d = draft { sizeLabel(d) }
                 }
                 .font(.system(size: 11))
+                // On its own line: beside the other buttons it runs past the panel's edge.
+                if let d = draft { redactButton(d).font(.system(size: 11)) }
             }
         }
     }
 
-    /// Gives up some height to the link field's extra rows so the panel doesn't overflow.
+    /// Gives up some height to the rows that come and go, so the panel doesn't overflow.
     private var editorHeight: CGFloat {
-        var height: CGFloat = 118 - (readFromScreen ? 20 : 0) - (model.intake.screenText?.problem == nil ? 0 : 34)
-        if let ci = model.intake.ciImport {
-            height -= (ci.problem == nil ? 0 : 40) + (draft?.findings.isEmpty ?? true ? 0 : 30)
-        } else if model.intake.screenText?.isBusy == true {
-            height -= draft?.findings.isEmpty ?? true ? 0 : 30
-        }
-        return height
+        var height: CGFloat = 118
+        if readFromScreen { height -= 20 }
+        if model.intake.screenText?.problem != nil { height -= 34 }
+        if model.intake.ciImport?.problem != nil { height -= 40 }
+        if !(draft?.findings.isEmpty ?? true) { height -= 30 }
+        return max(height, 36)
     }
 
     private var readFromScreen: Bool {

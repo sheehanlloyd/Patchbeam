@@ -239,24 +239,11 @@ private final class BundleToken {}
 
     private func tool(_ args: [String], home: URL, stdin: String = "") async throws -> (code: Int32, out: String, err: String) {
         let binary = Bundle(for: BundleToken.self).bundleURL.deletingLastPathComponent().appendingPathComponent("patchbeam-helper")
-        let process = Process()
-        process.executableURL = binary
-        process.arguments = args
-        process.environment = ["PATCHBEAM_HOME": home.path]
-        process.currentDirectoryURL = home
-        let input = Pipe(), output = Pipe(), errors = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
-        process.standardError = errors
-        try process.run()
-        input.fileHandleForWriting.write(Data(stdin.utf8))
-        try input.fileHandleForWriting.close()
-        return await offPool {
-            let out = output.fileHandleForReading.readDataToEndOfFile()
-            let err = errors.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            return (process.terminationStatus, String(decoding: out, as: UTF8.self), String(decoding: err, as: UTF8.self))
-        }
+        // Not Foundation's Process: it can miss the exit under parallel tests and wait forever.
+        let r = try await ProcessRunner().run(ProcessSpec(
+            executable: binary, arguments: args, workingDirectory: home, environment: ["PATCHBEAM_HOME": home.path],
+            stdin: Data(stdin.utf8), timeout: .seconds(20)))
+        return (r.exitCode ?? -1, r.stdoutString, r.stderrString)
     }
 
     @Test func builtToolTalksToARealServer() async throws {
