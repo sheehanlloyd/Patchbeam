@@ -14,8 +14,14 @@
 - Choose your project in the welcome guide.
 - Open in Editor goes to the first changed line in Cursor, VS Code and Zed.
 - A release workflow that builds the DMG on GitHub and saves a draft release.
+- A queue for repairs: reorder, remove, pause and resume. Nothing starts by itself after a restart.
+- Compare two attempts at one problem side by side. Only one can be applied.
+- A `patchbeam` terminal tool with `capture`, `open` and `status`.
+- Read error text from a window or screen, on your Mac.
+- Hide the panel while another app is full screen, off by default.
 
 ### Fixed
+- If an apply can't be confirmed, Patchbeam now says your files may have changed.
 - Approval for one repository's check command no longer carries over when you switch to another repository.
 - The steps for opening the unsigned app now match macOS 15.
 

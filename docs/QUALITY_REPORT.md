@@ -75,6 +75,22 @@ Same Mac, on the `exports-ci-import-release` branch.
 
 **Not tested:** the export save windows, whether an editor lands on the right line (VS Code and Zed aren't installed here), and the release workflow on GitHub, signed or unsigned.
 
+### Follow-up run, 2026-12-30: queue, comparison, terminal tool, screen text
+
+Same Mac, on the `terminal-helper-and-queue` branch.
+
+| Check | Result |
+|---|---|
+| `./scripts/test.sh` | **Passed:** 210 tests in 27 suites |
+| `./scripts/fixture-demo.sh --headless`, all three scenarios | **Passed** |
+| `--autodemo` in the app | **Passed:** ended `applied`; intake, activity, confirm and applied frames reviewed |
+| Hide in full screen, real app and a real full-screen window | **Passed:** on, the panel was gone and came back within a second of leaving; off, it stayed |
+| `patchbeam` tool against the real app | **Passed:** capture, open and status work; typed text isn't replaced without `--replace`; a folder that isn't a repository is refused; quitting removes the socket |
+| `patchbeam capture` and `open` with the panel hidden | **Passed:** the text is kept, the panel stays hidden, `open` is refused |
+| Queue, approval, comparison and intake screens, rendered from a throwaway copy with the DemoAgent | Reviewed |
+
+**Not tested:** picking a real window for screen text and whether macOS asks for Screen Recording, external displays, Split View, VoiceOver on the new controls, and the queue or a comparison with Claude Code.
+
 ## Requirement verdicts (PRD §25)
 
 ### Core product
@@ -146,7 +162,10 @@ Same Mac, on the `exports-ci-import-release` branch.
 6. **Media shows the app's panel, not the desktop.** Physical fit is evidenced numerically.
 7. The global shortcut can be changed in Settings → General. The rules and storage are unit-tested; recording new keys in the Settings window hasn't been tried by hand.
 8. Start at login builds and is off by default, but turning it on hasn't been tried on a real account.
-9. One repair runs at a time (by design in v1). P1/P2 features (terminal helper, OCR, parallel agents) aren't built.
+9. One repair runs at a time, except the two attempts of a comparison. The queue and comparisons have only been run with the scripted DemoAgent.
+10. The two checks of a comparison can run at the same time. Tests that share a port, database or temp file can make each other fail.
+11. The panel can't hide itself when the screen is shared, because macOS has no reliable signal for that.
+12. After one attempt is applied, the other stays blocked, even if you undo the first.
 
 ## Release-readiness verdict
 **Development preview: ready for source builds and local evaluation with the offline DemoAgent.** **Not ready for a trusted public release.** That's blocked by (a) Developer ID signing and notarization, and (b) the manual hardware/accessibility checks listed above. The live provider path is now verified on the fixture.
