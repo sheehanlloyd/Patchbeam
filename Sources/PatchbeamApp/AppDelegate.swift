@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var hideItem: NSMenuItem?
+    private var approvalItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
@@ -93,6 +94,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         menu.addItem(withTitle: "New Repair…", action: #selector(newRepair), keyEquivalent: "")
         menu.addItem(withTitle: "Open Cockpit", action: #selector(openCockpit), keyEquivalent: "")
+        // Only shown while a repair waits, so it can be found even with the panel hidden.
+        let approval = NSMenuItem(title: "Review Approval Request…", action: #selector(reviewApproval), keyEquivalent: "")
+        menu.addItem(approval)
+        approvalItem = approval
         menu.addItem(withTitle: "Try the Demo Repair (no model)", action: #selector(runDemo), keyEquivalent: "")
         menu.addItem(.separator())
         let hide = NSMenuItem(title: "Hide Notch Panel (privacy)", action: #selector(toggleHidden), keyEquivalent: "")
@@ -111,11 +116,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         hideItem?.state = (panel?.hidden ?? false) ? .on : .off
+        approvalItem?.isHidden = model.attentionCapsule == nil
         menu.items.first?.title = model.hotKeyStatus == nil ? "New Repair… (\(model.shortcut.display))" : "New Repair…"
     }
 
     @objc private func newRepair() { panel?.hidden = false; model.beginIntake() }
     @objc private func openCockpit() { panel?.hidden = false; model.open(.expanded) }
+    @objc private func reviewApproval() {
+        guard let id = model.attentionCapsule?.id else { return }
+        panel?.hidden = false
+        model.select(id)
+        model.open(.expanded)
+    }
     @objc private func runDemo() { panel?.hidden = false; Task { await model.prepareDemo() } }
     @objc private func toggleHidden() { panel?.hidden.toggle() }
     @objc private func resetLayout() { panel?.resetLayout() }

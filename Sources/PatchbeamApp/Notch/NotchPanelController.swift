@@ -63,10 +63,70 @@ final class NotchPanelController {
         model.onRequestKeyFocus = { [weak self] in self?.focus() }
         observe()
         relayout(animated: false)
+        syncFullScreenSetting()
     }
 
-    var hidden = false {
-        didSet { hidden ? panel.orderOut(nil) : panel.orderFrontRegardless() }
+    // MARK: Visibility
+
+    private var visibility = PanelVisibility()
+    private var activationObserver: NSObjectProtocol?
+    private var fullScreenChecks: [DispatchWorkItem] = []
+    /// Evidence runs record the panel, so full-screen apps never hide it then.
+    private let isEvidenceRun = ProcessInfo.processInfo.arguments.contains { $0 == "--autodemo" || $0 == "--autodemo-live" }
+
+    /// The user's own Hide item. Hiding only orders the window out; repairs keep running.
+    var hidden: Bool {
+        get { visibility.manuallyHidden }
+        set { updateVisibility { $0.setManuallyHidden(newValue) } }
+    }
+
+    private func updateVisibility(_ change: (inout PanelVisibility) -> Void) {
+        let was = visibility.isHidden
+        change(&visibility)
+        guard visibility.isHidden != was else { return }
+        if visibility.isHidden {
+            panel.orderOut(nil)
+            // Collapse too, so the next shortcut press opens the panel instead of closing it unseen.
+            model.collapse()
+        } else {
+            panel.orderFrontRegardless()
+        }
+    }
+
+    /// Follows the setting. While it is off, nothing is observed or queried.
+    private func syncFullScreenSetting() {
+        let on = !isEvidenceRun && UserDefaults.standard.bool(forKey: "hideInFullScreen")
+        let wnc = NSWorkspace.shared.notificationCenter
+        if on, activationObserver == nil {
+            activationObserver = wnc.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.scheduleFullScreenCheck() }
+            }
+            scheduleFullScreenCheck()
+        } else if !on, let observer = activationObserver {
+            wnc.removeObserver(observer)
+            activationObserver = nil
+            fullScreenChecks.forEach { $0.cancel() }
+            updateVisibility { $0.setAutomaticallyHidden(false) }
+        }
+    }
+
+    /// Debounced. The second check catches windows still animating when the first one runs.
+    private func scheduleFullScreenCheck() {
+        guard activationObserver != nil else { return }
+        fullScreenChecks.forEach { $0.cancel() }
+        fullScreenChecks = [0.25, 1.2].map { delay in
+            let work = DispatchWorkItem { [weak self] in self?.checkFullScreen() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+            return work
+        }
+    }
+
+    private func checkFullScreen() {
+        guard activationObserver != nil, let id = screen?.id, let s = NSScreen.screens.first(where: { String($0.displayID) == id }) else { return }
+        let covered = FullScreenDetector.isCovered(
+            display: CGDisplayBounds(s.displayID), safeAreaTop: s.safeAreaInsets.top,
+            windows: WindowSnapshot.onScreen(), ownPID: ProcessInfo.processInfo.processIdentifier)
+        updateVisibility { $0.setAutomaticallyHidden(covered) }
     }
 
     private func observe() {
@@ -87,6 +147,7 @@ final class NotchPanelController {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.updateContrast()
+                self.syncFullScreenSetting()
                 let pref = UserDefaults.standard.string(forKey: "preferredScreenID")
                 if pref != self.screen?.id, NSScreen.screens.contains(where: { String($0.displayID) == pref }) { self.relayout(animated: false) }
             }
@@ -109,7 +170,8 @@ final class NotchPanelController {
         layout.shapeSize = engine.shapeSize(for: model.presentation, geometry: g, contentHeight: Self.contentHeights[model.presentation] ?? 0)
         layout.presentation = model.presentation
         panel.setFrame(engine.panelFrame(for: model.presentation, geometry: g, contentHeight: Self.contentHeights[model.presentation] ?? 0), display: true)
-        if !hidden { panel.orderFrontRegardless() }
+        if !visibility.isHidden { panel.orderFrontRegardless() }
+        scheduleFullScreenCheck()
     }
 
     func present(_ p: PanelPresentation) {
@@ -134,6 +196,7 @@ final class NotchPanelController {
 
         panel.allowsKey = p == .expanded || p == .intake
         if !panel.allowsKey, panel.isKeyWindow { panel.resignKey() }
+        if !panel.allowsKey { updateVisibility { $0.collapse() } }
     }
 
     /// Live placement evidence: OS-reported notch vs. the panel's actual frame.
@@ -147,6 +210,7 @@ final class NotchPanelController {
     }
 
     func focus() {
+        if model.presentation == .expanded || model.presentation == .intake { updateVisibility { $0.summon() } }
         panel.allowsKey = true
         panel.makeKeyAndOrderFront(nil)
     }

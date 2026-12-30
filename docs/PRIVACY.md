@@ -6,6 +6,8 @@
 - **What Patchbeam reads:** the folders you choose (never a disk scan), the clipboard only when you click **Paste**, and files you drop or choose.
 - **macOS permissions requested:** none. No Accessibility, Screen Recording, Full Disk Access, microphone or camera access. The global shortcut uses the Carbon hot-key API, which needs no permission.
 - **Start at login:** off unless you turn it on in Settings → General. macOS lists it under System Settings → General → Login Items, where you can also remove it.
+- **Hide in full screen:** off by default (Settings → Display). When on, Patchbeam looks at the position, size, layer and owning process of on-screen windows to see whether another app is full screen. It doesn't read window titles or contents, and stores none of it.
+- **Screen sharing:** Patchbeam can't tell when your screen is shared, and the panel can appear in a shared screen. Choose **Hide Notch Panel (privacy)** from the menu bar item first.
 - **Provider credentials:** never read. Sign-in status comes from `claude auth status --json`, and only the `loggedIn` boolean is used.
 - **Stored locally:** `~/Library/Application Support/Patchbeam/` holds the SQLite database (capsules, event summaries, verification records), patch files, check logs, the agent's raw stream (`agent-stream-*.jsonl`), app-owned worktrees and demo repos.
 - **Exports:** **Export Evidence…** and **Export Diagnostics…** only write a file where you choose. Home paths and recognized secrets are removed, but evidence still includes your code diff and file names, so read it before sharing.

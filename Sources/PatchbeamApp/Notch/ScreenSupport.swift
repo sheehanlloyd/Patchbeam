@@ -23,6 +23,20 @@ extension NSScreen {
     }
 }
 
+extension WindowSnapshot {
+    /// Bounds, layer, owner and alpha of on-screen windows. These need no permission.
+    static func onScreen() -> [WindowSnapshot] {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.compactMap { info in
+            guard let dictionary = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dictionary),
+                  let layer = info[kCGWindowLayer as String] as? Int,
+                  let pid = info[kCGWindowOwnerPID as String] as? Int32 else { return nil }
+            return WindowSnapshot(bounds: bounds, layer: layer, ownerPID: pid, alpha: info[kCGWindowAlpha as String] as? Double ?? 1)
+        }
+    }
+}
+
 /// Global hotkey via Carbon `RegisterEventHotKey`, a public API that needs no Accessibility
 /// or Input Monitoring permission. Default ⌃⌥Space; the user can change it in Settings.
 @MainActor

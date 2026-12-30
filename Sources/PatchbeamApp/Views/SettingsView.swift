@@ -104,6 +104,7 @@ private struct ShortcutRecorder: View {
 private struct DisplaySettings: View {
     var resetLayout: () -> Void
     @AppStorage("preferredScreenID") private var preferredScreenID = ""
+    @AppStorage("hideInFullScreen") private var hideInFullScreen = false
 
     var body: some View {
         Form {
@@ -115,7 +116,10 @@ private struct DisplaySettings: View {
             }
             Text("On displays without a camera notch, Patchbeam shows a small floating capsule below the menu bar. It never draws a fake notch.")
                 .font(.caption).foregroundStyle(.secondary)
-            Text("Full-screen apps: the panel joins all Spaces and can appear beside full-screen windows. Use “Hide Notch Panel” in the menu bar item during screen sharing or presentations.")
+            Toggle("Hide in full screen", isOn: $hideInFullScreen)
+            Text("Hides the panel while another app is full screen on its display. The shortcut and menu bar item still open it.")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("macOS doesn't tell apps when the screen is shared, so use “Hide Notch Panel” in the menu bar item first.")
                 .font(.caption).foregroundStyle(.secondary)
             Button("Reset Panel Layout") { preferredScreenID = ""; resetLayout() }
         }
