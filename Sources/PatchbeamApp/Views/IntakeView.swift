@@ -78,8 +78,7 @@ struct IntakeView: View {
                         .allowsHitTesting(false)
                 }
             }
-            // Give up some height to an import error so the panel doesn't overflow.
-            .frame(height: model.intake.ciImport?.problem == nil ? 118 : 78)
+            .frame(height: editorHeight)
             .background(RoundedRectangle(cornerRadius: 10).fill(Theme.background))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(diagnosticFocused ? Theme.accent.opacity(0.6) : Theme.separator, lineWidth: 0.75))
             if let ci = model.intake.ciImport {
@@ -103,6 +102,12 @@ struct IntakeView: View {
                 .font(.system(size: 11))
             }
         }
+    }
+
+    /// Gives up some height to the link field's extra rows so the panel doesn't overflow.
+    private var editorHeight: CGFloat {
+        guard let ci = model.intake.ciImport else { return 118 }
+        return 118 - (ci.problem == nil ? 0 : 40) - (draft?.findings.isEmpty ?? true ? 0 : 30)
     }
 
     private func sizeLabel(_ d: DiagnosticDraft) -> some View {
@@ -150,6 +155,8 @@ struct IntakeView: View {
                     .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     .help(problem).textSelection(.enabled)
             }
+            // Start Repair still works while this is open, so the warning has to stay visible.
+            if let d = draft { redactButton(d).font(.system(size: 11)) }
         }
         .onAppear { ciLinkFocused = true }
         .onExitCommand { model.cancelCIImport() }
