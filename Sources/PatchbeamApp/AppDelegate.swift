@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         resumeShortcut()
         Task {
             await model.bootstrap()
-            helperServer = model.startTerminalHelper { [weak self] in self?.panel?.hidden = false }
+            helperServer = model.startTerminalHelper { [weak self] in self?.panel?.hidden ?? false }
             if !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") || ProcessInfo.processInfo.arguments.contains("--onboarding") {
                 showOnboarding()
             }

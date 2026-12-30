@@ -6,11 +6,12 @@ import PatchbeamCore
 /// repairs, and nothing else.
 extension AppModel {
     /// Nil if the socket can't be set up; the app carries on without the terminal tool.
-    /// - Parameter reveal: brings back a panel hidden from the menu, like the menu's own commands do.
-    func startTerminalHelper(reveal: @escaping @MainActor @Sendable () -> Void) -> IPCServer? {
+    /// - Parameter isHidden: whether the user hid the panel from the menu. A terminal command never
+    ///   brings it back, since it may be hidden for a shared screen.
+    func startTerminalHelper(isHidden: @escaping @MainActor @Sendable () -> Bool) -> IPCServer? {
         do {
             let server = IPCServer(location: try IPCLocation.resolve(paths)) { [weak self] request in
-                await self?.handleHelper(request, reveal: reveal) ?? .failed(.unavailable, "Patchbeam is quitting.")
+                await self?.handleHelper(request, isHidden: isHidden) ?? .failed(.unavailable, "Patchbeam is quitting.")
             }
             try server.start()
             return server
@@ -20,24 +21,26 @@ extension AppModel {
         }
     }
 
-    private func handleHelper(_ request: IPCRequest, reveal: @MainActor () -> Void) async -> IPCResponse {
+    private func handleHelper(_ request: IPCRequest, isHidden: @MainActor () -> Bool) async -> IPCResponse {
         switch request {
         case .status:
             let repairs = capsules.filter { $0.status != .discarded }.prefix(IPCProtocol.maxRepairs)
             return .success(repairs: repairs.map { IPCRepair(title: $0.title, status: $0.status.label, repo: $0.repoDisplayName) })
         case .open:
-            reveal()
+            guard !isHidden() else {
+                return .failed(.unavailable, "The panel is hidden. Turn off Hide Notch Panel in the menu bar item first.")
+            }
             if presentation != .expanded && presentation != .intake {
                 if capsules.isEmpty { beginIntake() } else { open(.expanded) }
             }
             return .success()
         case .capture(let text, let repo, let replace):
-            return await capture(text, repo: repo, replace: replace, reveal: reveal)
+            return await capture(text, repo: repo, replace: replace, isHidden: isHidden)
         }
     }
 
     /// Fills the editable box and opens the intake. Never starts a repair or approves a check.
-    private func capture(_ text: String, repo: String?, replace: Bool, reveal: @MainActor () -> Void) async -> IPCResponse {
+    private func capture(_ text: String, repo: String?, replace: Bool, isHidden: @MainActor () -> Bool) async -> IPCResponse {
         guard let o = orchestrator else { return .failed(.unavailable, startupError ?? "Patchbeam is still starting.") }
         let draft: DiagnosticDraft
         do { draft = try DiagnosticIntake.fromText(text, sourceName: "Terminal") } catch {
@@ -74,9 +77,11 @@ extension AppModel {
         guard replace || !holdsUserText() else { return .failed(.textPresent, kept) }
         intake.diagnostic = draft.text
         intake.sourceName = draft.sourceName
-        reveal()
-        open(.intake)
         let chosen = intake.repo.map { "Repository: \($0.displayName)." } ?? "No repository selected."
+        guard !isHidden() else {
+            return .success("Sent to the Patchbeam intake, but the panel is hidden, so it stays hidden. \(chosen) Nothing has started.")
+        }
+        open(.intake)
         return .success("Sent to the Patchbeam intake. \(chosen) Nothing has started.")
     }
 }

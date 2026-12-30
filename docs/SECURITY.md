@@ -13,6 +13,7 @@
 
 - The socket is in an owner-only (0700) folder in Patchbeam's data folder, with mode 0600. Both ends check the other's user ID before anything is sent. A linked or foreign-owned folder or socket is refused.
 - There are three operations: capture text, open the panel, list repairs. None can run a command, start, approve, apply or discard anything, or make the app read a file. The tool reads the file itself and sends the text, which is treated like a paste.
+- If you hid the panel from the menu bar item, a terminal command doesn't bring it back.
 - Messages carry a version, are decoded strictly, and are limited to 1 MiB. Stalled clients time out and only a few connections are served at once.
 - **Limit:** any program running as you can use the socket. It could put misleading text in the intake (with `--replace`, over your own), pick a repository there, or read repair titles and repository names. It still can't start a repair or approve a check, so read the box before you do. A repository you approved a check for before comes back with that approval, as it does when you pick it in the app.
 
