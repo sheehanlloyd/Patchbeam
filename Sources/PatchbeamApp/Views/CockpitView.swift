@@ -9,6 +9,8 @@ struct CockpitView: View {
     var body: some View {
         VStack(spacing: 10) {
             CockpitHeader(model: model)
+            AttentionRow(model: model)
+            QueueList(model: model)
             if let c = model.selected {
                 FocusCard(model: model, capsule: c)
                 if let approval = c.pendingApproval, c.status == .awaitingApproval {
@@ -67,7 +69,7 @@ struct CockpitHeader: View {
             if let c = model.selected {
                 Menu {
                     ForEach(model.capsules.prefix(15)) { cap in
-                        Button("\(cap.repoDisplayName) — \(cap.title) (\(cap.status.label))") { model.select(cap.id) }
+                        Button("\(cap.repoDisplayName) — \(cap.title) (\(cap.statusLabel))") { model.select(cap.id) }
                     }
                 } label: {
                     Chip(text: c.repoDisplayName, symbol: "folder", tint: Theme.textSecondary)
@@ -102,7 +104,7 @@ struct FocusCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: style.symbol).foregroundStyle(style.color).font(.system(size: 13, weight: .semibold))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(style.label).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(style.color)
+                    Text(capsule.statusLabel).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(style.color)
                     Text(capsule.title).font(Theme.mono(11)).foregroundStyle(Theme.textSecondary).lineLimit(1).truncationMode(.middle)
                         .textSelection(.enabled)
                 }
@@ -114,6 +116,10 @@ struct FocusCard: View {
                 .help("What the worktree does and doesn't isolate")
                 .accessibilityLabel("Worktree isolation explanation")
                 .popover(isPresented: $showIsolation, arrowEdge: .bottom) { IsolationExplainer().preferredColorScheme(.dark) }
+            }
+            if capsule.isWaiting {
+                Text("Waiting its turn. Nothing has been created for it yet.")
+                    .font(.system(size: 11.5)).foregroundStyle(Theme.textSecondary)
             }
             if style.isLive || capsule.status == .awaitingApproval {
                 BeamRail(phase: lastEvent?.phase, live: style.isLive, color: style.color)
@@ -152,7 +158,7 @@ struct FocusCard: View {
         .background(RoundedRectangle(cornerRadius: Theme.innerRadius, style: .continuous).fill(Theme.surface))
         .overlay(RoundedRectangle(cornerRadius: Theme.innerRadius, style: .continuous).strokeBorder(Theme.separator.opacity(0.6), lineWidth: Theme.edgeWidth))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(style.isLive ? "Running repair for" : "Repair for") \(capsule.repoDisplayName): \(style.label). \(capsule.title)")
+        .accessibilityLabel("\(style.isLive ? "Running repair for" : "Repair for") \(capsule.repoDisplayName): \(capsule.statusLabel). \(capsule.title)")
     }
 }
 
@@ -220,6 +226,9 @@ struct ActionBar: View {
                 Button { model.stop(capsule) } label: { Label("Stop", systemImage: "stop.fill") }
                     .buttonStyle(PanelButtonStyle(kind: .destructive)).keyboardShortcut(".", modifiers: .command)
                     .disabled(capsule.status == .cancelling).accessibilityLabel("Stop agent")
+            case .ready where capsule.isWaiting:
+                Button("Remove from Queue") { model.removeWaiting(capsule) }.buttonStyle(PanelButtonStyle())
+                Button("New Repair") { model.beginIntake() }.buttonStyle(PanelButtonStyle(kind: .primary))
             case .reviewReadyVerified, .reviewReadyUnverified:
                 Button("Open in Editor") { model.openInEditor(capsule) }.buttonStyle(PanelButtonStyle())
                 Button(capsule.status == .reviewReadyVerified ? "Apply to My Branch…" : "Apply Unverified…") { model.requestApply(capsule) }
@@ -256,7 +265,7 @@ struct ActionBar: View {
                 Button("Run Verification Again") { model.rerun(capsule) }
                 Button("Keep Capsule") { model.keep(capsule) }.disabled(capsule.status == .kept)
             }
-            if !capsule.status.isActive && capsule.status != .discarded && capsule.status != .awaitingApproval {
+            if !capsule.status.isActive && capsule.status != .discarded && capsule.status != .awaitingApproval && !capsule.isWaiting {
                 Divider()
                 Button("Discard Worktree…", role: .destructive) { model.requestDiscard(capsule) }
             }
@@ -359,7 +368,7 @@ struct ConfirmationOverlay: View {
                 .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
         case .deleteAll:
             Text("Delete all local history?").font(.system(size: 14, weight: .semibold))
-            Text("Removes every finished capsule's record, logs, patches and remaining worktrees from Patchbeam's folder. Running repairs are left alone. This can't be undone.")
+            Text("Removes every finished capsule's record, logs, patches and remaining worktrees from Patchbeam's folder. Waiting repairs are removed too. Running repairs are left alone. This can't be undone.")
                 .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
         }
     }

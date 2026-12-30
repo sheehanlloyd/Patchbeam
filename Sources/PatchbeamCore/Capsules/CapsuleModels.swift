@@ -274,6 +274,10 @@ public struct Capsule: Codable, Sendable, Equatable, Identifiable {
     /// Exact reverse-apply command recorded after a successful apply (shown, never auto-run).
     public var rollbackCommand: [String]?
     public var baselineResult: VerificationRecord.Result?
+    /// Set while the repair waits in line (status `ready`). Lower starts first.
+    public var queuePosition: Int?
+    /// Kept with the repair so a waiting one still has them after a restart.
+    public var runOptions: RunOptions?
 
     public static let maxAttempts = 2  // one initial attempt + one user-approved retry (PRD §6 Journey C)
 
@@ -312,6 +316,15 @@ public struct Capsule: Codable, Sendable, Equatable, Identifiable {
 
     public var shortID: String { String(id.uuidString.lowercased().prefix(8)) }
     public var canRetry: Bool { status == .reviewReadyFailed && attemptCount < Capsule.maxAttempts }
+    public var isWaiting: Bool { status == .ready && queuePosition != nil }
+    /// `status.label`, except that a repair in line is never shown as about to start.
+    public var statusLabel: String { isWaiting ? "Waiting" : status.label }
+}
+
+public struct RunOptions: Codable, Sendable, Equatable {
+    public var runBaseline: Bool
+    public var budgetUSD: Double
+    public var timeoutSeconds: Int
 }
 
 /// Serializable error snapshot for persistence and UI.

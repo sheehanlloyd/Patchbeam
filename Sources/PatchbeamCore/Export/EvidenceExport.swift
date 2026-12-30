@@ -83,7 +83,7 @@ public enum EvidenceExport {
             provider: .init(name: clean(capsule.providerDisplayName), scriptedDemo: capsule.isScriptedProvider,
                             note: capsule.isScriptedProvider ? "Scripted demo, no model used." : nil),
             status: capsule.status,
-            statusLabel: claimsPass && !verified ? "Not verified" : capsule.status.label,
+            statusLabel: claimsPass && !verified ? "Not verified" : capsule.statusLabel,
             changedFiles: files,
             checks: checks,
             warnings: capsule.warnings.map(clean),

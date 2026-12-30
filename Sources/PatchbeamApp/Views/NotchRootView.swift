@@ -113,8 +113,14 @@ struct DormantView: View {
                 Circle().fill(style.color).frame(width: 5, height: 5)
                     .padding(.leading, notchMode ? 4 : 10)
                 Spacer(minLength: 0)
+                // The notch has no room for text beside it; the floating capsule does.
+                if !notchMode && !model.queue.waiting.isEmpty {
+                    Text("+\(model.queue.waiting.count)").font(Theme.mono(10)).foregroundStyle(Theme.textSecondary).padding(.trailing, 6)
+                }
                 if c.status == .awaitingApproval {
                     Circle().fill(Theme.warning).frame(width: 5, height: 5).padding(.trailing, notchMode ? 4 : 10)
+                } else if model.attentionCapsule?.id == c.id && model.queue.wouldQueue {
+                    Circle().fill(style.color).frame(width: 5, height: 5).padding(.trailing, notchMode ? 4 : 10)
                 }
             } else if !notchMode {
                 Spacer()
@@ -128,7 +134,10 @@ struct DormantView: View {
         .contentShape(Rectangle())
         .onTapGesture { model.toggleFromHotKey() }
         .accessibilityElement()
-        .accessibilityLabel(c.map { "Patchbeam: \($0.repoDisplayName), \($0.status.label)" } ?? "Open Patchbeam")
+        .accessibilityLabel(c.map {
+            let waiting = model.queue.waiting.count
+            return "Patchbeam: \($0.repoDisplayName), \($0.title), \($0.statusLabel)\(waiting > 0 ? ". \(waiting) waiting" : "")"
+        } ?? "Open Patchbeam")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { model.toggleFromHotKey() }
     }
@@ -152,9 +161,20 @@ struct GlanceView: View {
                         Image(systemName: style.symbol).foregroundStyle(style.color).font(.system(size: 12, weight: .semibold))
                         Text(c.repoDisplayName).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                         Spacer(minLength: 6)
-                        Text(style.label).font(.system(size: 12)).foregroundStyle(style.color).lineLimit(1)
+                        Text(c.statusLabel).font(.system(size: 12)).foregroundStyle(style.color).lineLimit(1).fixedSize()
                     }
-                    if style.isLive {
+                    // With more than one repair around, say which one this is.
+                    if model.queue.wouldQueue && (model.attentionCapsule != nil || !model.queue.waiting.isEmpty) {
+                        HStack(spacing: 8) {
+                            Text(c.title).lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: 6)
+                            if !model.queue.waiting.isEmpty {
+                                Text("\(model.queue.waiting.count) waiting\(model.queue.isPaused ? " · paused" : "")").fixedSize()
+                            }
+                        }
+                        .font(Theme.mono(10.5)).foregroundStyle(Theme.textSecondary)
+                    }
+                    if style.isLive && model.queue.waiting.isEmpty {
                         BeamRail(phase: model.events[c.id]?.last?.phase, live: true, color: style.color)
                     }
                 }
@@ -171,9 +191,12 @@ struct GlanceView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        .onTapGesture { model.glanceCapsule == nil ? model.beginIntake() : model.open(.expanded) }
+        .onTapGesture { model.glanceCapsule == nil ? model.beginIntake() : model.openRepairs() }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(model.glanceCapsule.map { "Running repair for \($0.repoDisplayName): \($0.status.label)" } ?? "Open Patchbeam")
+        .accessibilityLabel(model.glanceCapsule.map {
+            let waiting = model.queue.waiting.count
+            return "Repair for \($0.repoDisplayName), \($0.title): \($0.statusLabel)\(waiting > 0 ? ". \(waiting) waiting" : "")"
+        } ?? "Open Patchbeam")
         .accessibilityAddTraits(.isButton)
     }
 }

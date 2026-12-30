@@ -25,7 +25,7 @@ extension AppModel {
         switch request {
         case .status:
             let repairs = capsules.filter { $0.status != .discarded }.prefix(IPCProtocol.maxRepairs)
-            return .success(repairs: repairs.map { IPCRepair(title: $0.title, status: $0.status.label, repo: $0.repoDisplayName) })
+            return .success(repairs: repairs.map { IPCRepair(title: $0.title, status: $0.statusLabel, repo: $0.repoDisplayName) })
         case .open:
             guard !isHidden() else {
                 return .failed(.unavailable, "The panel is hidden. Turn off Hide Notch Panel in the menu bar item first.")

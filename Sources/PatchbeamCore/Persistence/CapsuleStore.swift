@@ -117,6 +117,23 @@ public actor CapsuleStore {
             .map { try decoder.decode(Capsule.self, from: Data($0.utf8)) }
     }
 
+    /// Every `ready` repair, however old, so a long history can't push a waiting one out of sight.
+    public func readyCapsules() throws -> [Capsule] {
+        try db.query("SELECT json FROM capsules WHERE status = ?", [.text(CapsuleStatus.ready.rawValue)])
+            .compactMap { $0["json"]?.string }
+            .map { try decoder.decode(Capsule.self, from: Data($0.utf8)) }
+    }
+
+    /// Rewrites several capsules at once, without recording transitions.
+    public func saveAll(_ capsules: [Capsule]) throws {
+        try db.transaction {
+            for c in capsules {
+                let json = try String(decoding: encoder.encode(c), as: UTF8.self)
+                try db.run("UPDATE capsules SET json = ? WHERE id = ?", [.text(json), .text(c.id.uuidString)])
+            }
+        }
+    }
+
     public func transitions(for id: UUID) throws -> [(CapsuleStatus, CapsuleStatus)] {
         try db.query("SELECT from_status, to_status FROM transitions WHERE capsule_id = ? ORDER BY rowid", [.text(id.uuidString)])
             .compactMap { row in

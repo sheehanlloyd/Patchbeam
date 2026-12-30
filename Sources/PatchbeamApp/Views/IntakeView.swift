@@ -47,13 +47,17 @@ struct IntakeView: View {
                 Button {
                     Task { await model.startRepair() }
                 } label: {
-                    Label(model.isBusy ? "Starting…" : "Start Repair", systemImage: "play.fill")
+                    if model.queue.wouldQueue {
+                        Label(model.isBusy ? "Adding…" : "Add to Queue", systemImage: "text.badge.plus")
+                    } else {
+                        Label(model.isBusy ? "Starting…" : "Start Repair", systemImage: "play.fill")
+                    }
                 }
                 .buttonStyle(PanelButtonStyle(kind: .primary))
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!model.canStart)
                 .opacity(model.canStart ? 1 : 0.45)
-                .accessibilityLabel("Start repair in a separate worktree")
+                .accessibilityLabel(model.queue.wouldQueue ? "Add repair to the queue" : "Start repair in a separate worktree")
             }
         }
         .padding(.horizontal, 14)

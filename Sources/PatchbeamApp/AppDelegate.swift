@@ -120,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         hideItem?.state = (panel?.hidden ?? false) ? .on : .off
         approvalItem?.isHidden = model.attentionCapsule == nil
+        approvalItem?.title = model.attentionCapsule?.status == .awaitingApproval ? "Review Approval Request…" : "Review Finished Repair…"
         menu.items.first?.title = model.hotKeyStatus == nil ? "New Repair… (\(model.shortcut.display))" : "New Repair…"
     }
 
