@@ -21,36 +21,38 @@ public struct WindowSnapshot: Sendable, Equatable {
 /// All rects use Core Graphics global coordinates (origin top-left of the primary display, y down).
 public enum FullScreenDetector {
     static let normalLayer = Int(CGWindowLevelForKey(.normalWindow))
-    static let menuBarLayer = Int(CGWindowLevelForKey(.mainMenuWindow))
-    /// Rounding slack at the top and bottom edges.
+    /// Finder's desktop, and just above it the window server's strip behind the menu bar.
+    static let desktopLayers = Int(CGWindowLevelForKey(.desktopIconWindow))...Int(CGWindowLevelForKey(.desktopIconWindow)) + 1
     static let edgeSlack: CGFloat = 2
-    /// Widest divider allowed between two apps in Split View.
-    static let splitGap: CGFloat = 16
+    /// Sample points per side when checking how much of the display is filled.
+    static let samples = 24
 
-    /// True when there is no menu bar on `display` and normal windows of other apps fill it,
-    /// either all of it or everything below the camera housing (`safeAreaTop`).
+    /// True when `display` shows no desktop and normal windows of other apps fill it below the
+    /// camera housing (`safeAreaTop`).
     ///
-    /// The menu bar test is what tells full screen apart from a zoomed window: with the Dock
-    /// hidden, the two are nearly the same size on a notched display.
+    /// The missing desktop is what tells full screen apart from a zoomed window of the same size.
+    /// The menu bar can't: macOS keeps its window on the list in full screen. An app may also use
+    /// several windows (a toolbar above its content, or two apps in Split View), so they count together.
     public static func isCovered(display: CGRect, safeAreaTop: CGFloat, windows: [WindowSnapshot], ownPID: Int32) -> Bool {
         let others = windows.filter { $0.ownerPID != ownPID && $0.alpha > 0 }
-        let hasMenuBar = others.contains {
-            $0.layer == menuBarLayer && abs($0.bounds.minY - display.minY) <= edgeSlack
+        let showsDesktop = others.contains {
+            desktopLayers.contains($0.layer) && abs($0.bounds.minY - display.minY) <= edgeSlack
                 && $0.bounds.intersection(display).width >= display.width * 0.9
         }
-        if hasMenuBar { return false }
+        if showsDesktop { return false }
 
-        let columns = others
-            .filter { $0.layer == normalLayer }
-            .map { $0.bounds.intersection(display) }
-            .filter { !$0.isNull && $0.minY <= display.minY + safeAreaTop + edgeSlack && $0.maxY >= display.maxY - edgeSlack }
-            .sorted { $0.minX < $1.minX }
-        var reached = display.minX
-        for column in columns {
-            if column.minX > reached + (reached == display.minX ? edgeSlack : splitGap) { return false }
-            reached = max(reached, column.maxX)
+        let filling = others.filter { $0.layer == normalLayer }.map(\.bounds)
+        let area = CGRect(x: display.minX, y: display.minY + safeAreaTop, width: display.width, height: display.height - safeAreaTop)
+        var covered = 0
+        for row in 0..<samples {
+            for column in 0..<samples {
+                let point = CGPoint(x: area.minX + (CGFloat(column) + 0.5) * area.width / CGFloat(samples),
+                                    y: area.minY + (CGFloat(row) + 0.5) * area.height / CGFloat(samples))
+                if filling.contains(where: { $0.contains(point) }) { covered += 1 }
+            }
         }
-        return reached >= display.maxX - edgeSlack
+        // Leaves room for the divider between two apps in Split View.
+        return covered * 100 >= samples * samples * 95
     }
 }
 

@@ -11,8 +11,11 @@ import Testing
         WindowSnapshot(bounds: CGRect(x: x, y: y, width: w, height: h), layer: layer, ownerPID: pid, alpha: alpha)
     }
 
-    private func menuBar(_ display: CGRect, height: CGFloat) -> WindowSnapshot {
-        window(display.minX, display.minY, display.width, height, layer: 24, pid: 1)
+    /// What macOS 26 lists behind the windows of a normal desktop (measured).
+    private func desktop(_ d: CGRect) -> [WindowSnapshot] {
+        [window(d.minX, d.minY, d.width, 33, layer: 24, pid: 1), window(d.minX, d.minY, d.width, d.height, layer: 20, pid: 2),
+         window(d.minX, d.minY, d.width, 83, layer: -2147483602, pid: 1), window(d.minX, d.minY, d.width, d.height, layer: -2147483603, pid: 3),
+         window(d.minX, d.minY, d.width, d.height, layer: -2147483625, pid: 4)]
     }
 
     private func covered(_ windows: [WindowSnapshot], on display: CGRect, safeTop: CGFloat = 0) -> Bool {
@@ -23,25 +26,27 @@ import Testing
         #expect(!covered([], on: notched, safeTop: 32))
     }
 
-    @Test func notchedFullScreenStartsBelowTheCamera() {
-        #expect(covered([window(0, 32, 1512, 950)], on: notched, safeTop: 32))
-        #expect(covered([window(0, 0, 1512, 982)], on: notched, safeTop: 32))
+    /// A real full-screen window with a toolbar on a notched MacBook Pro, as listed by macOS 26.
+    @Test func measuredFullScreenWithToolbarIsCovered() {
+        let windows = [window(0, 0, 1512, 33, layer: 26, alpha: 0), window(0, 0, 1512, 33, layer: 24, pid: 1),
+                       window(0, 33, 1512, 66), window(0, 99, 1512, 883),
+                       window(0, 0, 1512, 982, layer: -2147483622, pid: 2), window(0, 0, 1512, 982, layer: -2147483624, pid: 2)]
+        #expect(covered(windows, on: notched, safeTop: 32))
     }
 
-    @Test func nonNotchedFullScreenNeedsTheWholeDisplay() {
+    @Test func fullScreenOnADisplayWithoutANotch() {
         #expect(covered([window(1512, 0, 1920, 1080)], on: external))
-        #expect(!covered([window(1512, 25, 1920, 1055)], on: external))
+        #expect(!covered([window(1512, 0, 1920, 900)], on: external))
     }
 
     @Test func zoomedWindowIsNotFullScreen() {
-        // Dock showing: stops above the Dock.
-        #expect(!covered([menuBar(notched, height: 33), window(0, 33, 1512, 866)], on: notched, safeTop: 32))
-        // Dock hidden: almost full-screen size, but the menu bar is still there.
-        #expect(!covered([menuBar(notched, height: 33), window(0, 33, 1512, 949)], on: notched, safeTop: 32))
+        // Dock showing, then hidden: the second is exactly the full-screen size.
+        #expect(!covered(desktop(notched) + [window(0, 33, 1512, 866)], on: notched, safeTop: 32))
+        #expect(!covered(desktop(notched) + [window(0, 33, 1512, 949)], on: notched, safeTop: 32))
     }
 
     @Test func onlyTheAskedDisplayCounts() {
-        let windows = [menuBar(notched, height: 33), window(200, 100, 800, 600), window(1512, 0, 1920, 1080)]
+        let windows = desktop(notched) + [window(200, 100, 800, 600), window(1512, 0, 1920, 1080)]
         #expect(covered(windows, on: external))
         #expect(!covered(windows, on: notched, safeTop: 32))
     }
