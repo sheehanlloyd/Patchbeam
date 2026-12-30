@@ -439,7 +439,12 @@ final class AppModel {
         guard let wt = c.worktreePath, FileManager.default.fileExists(atPath: wt) else {
             show("The repair worktree no longer exists.", nil, error: true); return
         }
-        EditorLauncher.open(URL(fileURLWithPath: wt), files: c.patch?.changedFiles.map(\.path) ?? [])
+        let patch = c.patch
+        Task {
+            // The stored diff can be large, so it is read off the main actor.
+            let targets = await Task.detached { patch.map { EditorTarget.targets(for: $0) } ?? [] }.value
+            await EditorLauncher.open(URL(fileURLWithPath: wt, isDirectory: true), targets: targets)
+        }
     }
 
     func revealInFinder(_ c: Capsule) {
@@ -512,15 +517,34 @@ enum EditorLauncher {
     }
 
     @MainActor
-    static func open(_ folder: URL, files: [String]) {
+    static func open(_ folder: URL, targets: [EditorTarget]) async {
         let preferred = UserDefaults.standard.string(forKey: "editorBundleID")
         let app = preferred.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) } ?? installed().first?.url
         guard let app else {
             NSWorkspace.shared.activateFileViewerSelecting([folder])
             return
         }
-        let urls = [folder] + files.prefix(5).map { folder.appendingPathComponent($0) }
-        let config = NSWorkspace.OpenConfiguration()
-        NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: config)
+        let files = Array(EditorTarget.contained(targets, in: folder).prefix(5))
+        if await openAtLines(folder, files: files, app: app) { return }
+        let urls = [folder] + files.map { folder.appendingPathComponent($0.path) }
+        _ = try? await NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// Uses the editor's own command-line tool. False means the caller should open the files the plain way.
+    @MainActor
+    private static func openAtLines(_ folder: URL, files: [EditorTarget], app: URL) async -> Bool {
+        guard files.contains(where: { $0.line != nil }),
+              let editor = Bundle(url: app)?.bundleIdentifier.flatMap(EditorCommandLine.init(bundleID:)) else { return false }
+        let cli = editor.executable(inApp: app)
+        guard FileManager.default.isExecutableFile(atPath: cli.path) else { return false }
+        do {
+            // Launch the app normally first, so it doesn't start with the tool's minimal environment.
+            _ = try await NSWorkspace.shared.open([folder], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+            let spec = ProcessSpec(executable: cli, arguments: editor.arguments(folder: folder, targets: files),
+                                   workingDirectory: folder, environment: MinimalEnvironment.make(), timeout: .seconds(20))
+            return try await ProcessRunner().run(spec).succeeded
+        } catch {
+            return false
+        }
     }
 }
