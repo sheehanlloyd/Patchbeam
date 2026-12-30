@@ -41,7 +41,7 @@ flowchart LR
 | `…/GitCore` | `GitClient` (hooks and fsmonitor disabled on every call), `RepositoryInspector`, `WorktreeManager`, `DiffService` (throwaway index), `ApplyService` (fail-closed). |
 | `…/Verification` | `CommandLineParser` (quoting, no shell features), `VerificationRunner`, test-output parsers. |
 | `…/Agents` | `AgentAdapter` protocol, `AgentEvent` schema v1 + `EventSequencer`, `ClaudeCodeAdapter` + `ClaudeStreamParser`, `DemoAgentAdapter`, `FixtureLibrary`, `RepairPrompt`. |
-| `…/Orchestration` | `RepairOrchestrator`: the golden-path pipeline, user actions, the repair queue, launch reconciliation. |
+| `…/Orchestration` | `RepairOrchestrator`: the golden-path pipeline, user actions, the repair queue, comparisons, launch reconciliation. |
 | `…/Infrastructure` | `ProcessRunner` (posix_spawn, own process group, capped output, timeout/cancel), `AppPaths`, `MinimalEnvironment`, `PathSafety`, `PatchbeamError`. |
 | `…/LocalIPC` | The terminal helper's protocol, socket checks, server and client. |
 | `Sources/PatchbeamApp` | Panel/controller, hotkey (Carbon), status item, views, settings, onboarding, `EvidenceRecorder`, `AutoDemo`. |
@@ -91,9 +91,17 @@ stateDiagram-v2
 
 ## Repair queue
 
-Repairs run one at a time. A waiting repair is a capsule in `ready` with a `queuePosition`; no worktree or branch exists for it yet, and it starts from whatever the repository's HEAD is when its turn comes. (`queued` is a different, older state: the worktree exists and the agent hasn't started.)
+Repairs run one at a time, except the two attempts of a comparison (below). A waiting repair is a capsule in `ready` with a `queuePosition`; no worktree or branch exists for it yet, and it starts from whatever the repository's HEAD is when its turn comes. (`queued` is a different, older state: the worktree exists and the agent hasn't started.)
 
 Anything that runs work (start, retry, running the check again, the queue itself) first claims a turn in `RunTurns`. The orchestrator is an actor and there's no suspension between the check and the claim, so two callers can't both get it. The turn is given back when the work ends, however it ends, and then the next waiting repair starts. A repair waiting for your approval keeps its turn. `RunTurns` is the only place that decides who may run.
+
+## Comparing two attempts
+
+You can ask for two attempts at one problem. They are two ordinary capsules that share a `comparisonID` and are labelled A and B. Each has its own worktree, branch, approvals and check, and neither is ranked.
+
+- **One base.** When the pair starts, the repository is read once and both are moved out of `ready` in one database transaction, then given that commit. A waiting pair is one queue entry and takes its commit when its turn comes.
+- **Who runs.** `RunTurns` claims both turns in one step. Two repairs may be active only if they share a comparison. Git worktree changes are made one at a time.
+- **Only one is applied.** `apply` claims the comparison in the actor before its first suspension. Before Git touches your files, it also saves `otherAttemptApplied` on the other attempt, so the refusal survives a restart and the deletion of the applied record. A failed apply clears both. If the app dies during an apply, the other attempt stays refused. Applying is also refused while the other attempt is still working.
 
 The queue pauses when you pause it, when the provider is missing or signed out, and on every launch that finds waiting repairs. The launch pause comes from what's on disk, so it holds after a crash too. At most 20 repairs can wait.
 
@@ -108,7 +116,8 @@ The queue pauses when you pause it, when the provider is missing or signed out, 
 | A check that edits tracked files can't prove anything | `checkThatMutatesFilesInvalidatesProof` |
 | No shell interpretation of commands | `CommandParserTests.rejectsShellFeatures`, `ProcessRunnerTests.argumentsAreNotShellInterpreted` |
 | Stop kills the agent's process group | `ProcessRunnerTests.timeoutKillsProcessGroup`, `ClaudeAdapterTests.cancelStopsTheProcessGroup` |
-| Never two repairs running at once | `QueueTests.concurrentCallsNeverGiveTwoActiveRepairs` |
+| Never two unrelated repairs running at once, never three | `QueueTests.concurrentCallsNeverGiveTwoActiveRepairs`, `CompareTests.manyCallsAtOnceNeverRunTwoUnrelatedOrThree` |
+| Only one of two compared attempts is ever applied | `CompareTests.onlyOneOfTheTwoIsEverApplied` |
 | Nothing waiting starts by itself after a restart | `QueueTests.restartKeepsTheOrderAndStartsNothing` |
 | Crash leaves `needsRestart`, never success | `journeyE_restartMarksInterruptedAndPreservesWorktree` |
 
