@@ -2,6 +2,7 @@
 # Signs, notarizes and staples a release ONLY when real credentials are present:
 #   DEVELOPER_ID_APPLICATION  e.g. "Developer ID Application: Name (TEAMID)" (in the login keychain)
 #   NOTARY_PROFILE            a `xcrun notarytool store-credentials` keychain profile name
+#   NOTARY_KEYCHAIN           optional: keychain file holding that profile, if not the default (CI)
 # Without them it builds the clearly labeled unsigned preview and says so. Never bypasses Gatekeeper.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,7 +17,8 @@ codesign --verify --strict --verbose=2 "$app"
 PATCHBEAM_DMG_SUFFIX="" ./scripts/package-dmg.sh
 dmg="dist/Patchbeam-$(cat VERSION)-arm64.dmg"
 codesign --force --timestamp --sign "$DEVELOPER_ID_APPLICATION" "$dmg"
-xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait
+xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" \
+  ${NOTARY_KEYCHAIN:+--keychain "$NOTARY_KEYCHAIN"} --wait
 xcrun stapler staple "$dmg"
 xcrun stapler validate "$dmg"
 spctl --assess --type open --context context:primary-signature --verbose "$dmg"

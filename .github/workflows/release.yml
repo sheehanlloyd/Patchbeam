@@ -1,0 +1,208 @@
+name: Release
+
+# Run by hand for a trial: builds the DMG and keeps it as a workflow artifact, publishes nothing.
+# Push a v* tag to build and save a draft release. See docs/RELEASE_CHECKLIST.md.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Tag, tests, fixture demos
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Tag matches VERSION
+        if: github.event_name == 'push'
+        run: ./scripts/check-release-tag.sh "$GITHUB_REF_NAME"
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+          swift --version
+      - name: Prerequisites
+        run: ./scripts/bootstrap.sh --check
+      - name: Unit + integration tests
+        run: ./scripts/test.sh
+      - name: Headless fixture demo (red → green, DemoAgent, no model)
+        run: |
+          ./scripts/fixture-demo.sh --headless
+          ./scripts/fixture-demo.sh --headless --scenario wrongFixThenFix
+          ./scripts/fixture-demo.sh --headless --scenario approval
+
+  dry-run:
+    name: Trial DMG (unsigned, nothing published)
+    if: github.event_name == 'workflow_dispatch'
+    needs: check
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0 # the build number is the commit count
+          persist-credentials: false
+      - name: Select Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+      - name: Package
+        run: ./scripts/release.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-dmg
+          path: |
+            dist/*.dmg
+            dist/*.dmg.sha256
+          if-no-files-found: error
+
+  package:
+    name: Package (signed if secrets exist)
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: check
+    runs-on: macos-15
+    timeout-minutes: 60
+    environment: release
+    outputs:
+      signed: ${{ steps.secrets.outputs.signed }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0 # the build number is the commit count
+          persist-credentials: false
+      - name: Select Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+      - name: Decide signed or unsigned
+        id: secrets
+        env:
+          DEVELOPER_ID_CERTIFICATE_P12: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
+          DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          DEVELOPER_ID_APPLICATION: ${{ secrets.DEVELOPER_ID_APPLICATION }}
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_APP_PASSWORD: ${{ secrets.NOTARY_APP_PASSWORD }}
+        run: |
+          names=(DEVELOPER_ID_CERTIFICATE_P12 DEVELOPER_ID_CERTIFICATE_PASSWORD DEVELOPER_ID_APPLICATION
+                 NOTARY_APPLE_ID NOTARY_TEAM_ID NOTARY_APP_PASSWORD)
+          missing=()
+          for name in "${names[@]}"; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} == 0 )); then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          elif (( ${#missing[@]} == ${#names[@]} )); then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No signing secrets. Building the unsigned preview."
+          else
+            echo "::error::Only some signing secrets are set. Missing: ${missing[*]}. Add them all, or remove them all for an unsigned preview."
+            exit 1
+          fi
+      - name: Package unsigned preview
+        if: steps.secrets.outputs.signed == 'false'
+        run: ./scripts/release.sh
+      - name: Import certificate and notary credentials
+        if: steps.secrets.outputs.signed == 'true'
+        env:
+          DEVELOPER_ID_CERTIFICATE_P12: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
+          DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_APP_PASSWORD: ${{ secrets.NOTARY_APP_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          certificate="$RUNNER_TEMP/certificate.p12"
+          keychain_password="$(uuidgen)"
+          printf '%s' "$DEVELOPER_ID_CERTIFICATE_P12" | base64 --decode > "$certificate"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$certificate" -k "$keychain" -f pkcs12 \
+            -P "$DEVELOPER_ID_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$certificate"
+          # Lets codesign use the key without a password prompt.
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          # codesign only finds identities in keychains on the search list.
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          xcrun notarytool store-credentials patchbeam-notary --keychain "$keychain" \
+            --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_APP_PASSWORD"
+      - name: Sign, notarize and staple
+        if: steps.secrets.outputs.signed == 'true'
+        env:
+          DEVELOPER_ID_APPLICATION: ${{ secrets.DEVELOPER_ID_APPLICATION }}
+          NOTARY_PROFILE: patchbeam-notary
+        run: NOTARY_KEYCHAIN="$RUNNER_TEMP/release.keychain-db" ./scripts/release.sh
+      - name: Delete keychain and certificate
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          if [[ -f "$RUNNER_TEMP/release.keychain-db" ]]; then
+            security delete-keychain "$RUNNER_TEMP/release.keychain-db"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-dmg
+          path: |
+            dist/*.dmg
+            dist/*.dmg.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Save draft release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-dmg
+          path: dist
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ needs.package.outputs.signed }}
+        run: |
+          (cd dist && shasum -a 256 -c ./*.sha256)
+
+          # Drafts are included in this list, so a second run can't make a duplicate.
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+          if grep -Fxq -- "$GITHUB_REF_NAME" <<<"$existing"; then
+            echo "::error::A release for this tag already exists. Not touching it."
+            exit 1
+          fi
+
+          flags=()
+          if [[ "$SIGNED" == "true" ]]; then
+            cat > notes.md <<'NOTES'
+          Signed with a Developer ID and notarized by Apple. Apple silicon, macOS 15 or newer.
+
+          Open the DMG and drag Patchbeam to Applications.
+          NOTES
+            [[ "$GITHUB_REF_NAME" == *-* ]] && flags+=(--prerelease)
+          else
+            cat > notes.md <<'NOTES'
+          **Unsigned preview: not signed with a Developer ID and not notarized by Apple.** Apple silicon, macOS 15 or newer.
+
+          1. Open the DMG and drag Patchbeam to Applications.
+          2. The first time, Control-click Patchbeam → **Open** → **Open**.
+          3. If macOS offers no Open button, go to System Settings → Privacy & Security and click **Open Anyway**.
+
+          There's no need to disable Gatekeeper.
+          NOTES
+            flags+=(--prerelease)
+          fi
+          printf '\nCheck the download with `shasum -a 256 -c <file>.sha256`.\n' >> notes.md
+
+          gh release create "$GITHUB_REF_NAME" dist/*.dmg dist/*.dmg.sha256 \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft ${flags[@]+"${flags[@]}"} \
+            --title "Patchbeam $GITHUB_REF_NAME" --notes-file notes.md
