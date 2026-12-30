@@ -34,6 +34,16 @@ public struct PatchbeamError: Error, Sendable, Equatable, CustomStringConvertibl
         case noChanges = "PB-AGENT-NOCHANGE"
         case diskSpace = "PB-DISK"
         case notFound = "PB-NOTFOUND"
+        case ciBadLink = "PB-CI-LINK"
+        case ciToolMissing = "PB-CI-MISSING"
+        case ciNotSignedIn = "PB-CI-AUTH"
+        case ciNoAccess = "PB-CI-ACCESS"
+        case ciStillRunning = "PB-CI-RUNNING"
+        case ciNothingFailed = "PB-CI-NOFAILURE"
+        case ciLogExpired = "PB-CI-EXPIRED"
+        case ciTimeout = "PB-CI-TIMEOUT"
+        case ciUnreachable = "PB-CI-NETWORK"
+        case ciFailed = "PB-CI-FAILED"
     }
 
     public var code: Code

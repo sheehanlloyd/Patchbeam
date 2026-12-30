@@ -250,6 +250,7 @@ struct ActionBar: View {
     private var overflow: some View {
         Menu {
             Button("Copy Summary") { model.copySummary(capsule) }
+            Button("Export Evidence…") { model.exportEvidence(capsule) }
             if capsule.worktreePath != nil { Button("Reveal Worktree in Finder") { model.revealInFinder(capsule) } }
             if [.reviewReadyVerified, .reviewReadyFailed, .reviewReadyUnverified, .kept].contains(capsule.status) {
                 Button("Run Verification Again") { model.rerun(capsule) }

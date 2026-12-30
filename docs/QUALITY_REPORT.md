@@ -58,6 +58,23 @@ Same Mac (Apple M4 Pro, macOS 26.5.1), on the `finish-pending-work` branch.
 
 **Not tested:** recording keys by hand in Settings, turning on start at login, the three-minute notice appearing on screen (its timing rule is unit-tested), and the system-wide Increase Contrast setting. The live Claude Code clip is still the one from 2026-11-12.
 
+### Follow-up run, 2026-12-30
+
+Same Mac, on the `exports-ci-import-release` branch.
+
+| Check | Result |
+|---|---|
+| `./scripts/test.sh` | **Passed:** 151 tests in 20 suites, 7.8 s |
+| `./scripts/fixture-demo.sh --headless`, all three scenarios | **Passed** |
+| `--autodemo` in the app | **Passed:** ended `applied`; intake, proof and applied frames reviewed |
+| CI import of a real failed run (43239917574), through the app's model code | **Passed:** 749 lines in the editable box, no repair started |
+| CI import: text typed during a fetch, a cancelled fetch, a lookalike host | **Passed:** text kept; nothing arrived; refused |
+| Project chosen in the welcome guide, then the demo | **Passed:** the project is filled in again afterwards |
+| Switching repository after approving a check (called from code) | **Passed:** approval cleared |
+| New intake, welcome and About screens, rendered from a throwaway copy | Reviewed |
+
+**Not tested:** the export save windows, whether an editor lands on the right line (VS Code and Zed aren't installed here), and the release workflow on GitHub, signed or unsigned.
+
 ## Requirement verdicts (PRD §25)
 
 ### Core product
@@ -124,12 +141,12 @@ Same Mac (Apple M4 Pro, macOS 26.5.1), on the `finish-pending-work` branch.
 1. **Live provider coverage is one fixture.** Claude Code repaired the bundled fixture (CLI and GUI). It hasn't been exercised on larger real-world repositories.
 2. **Claude Code approvals aren't bridged.** Denied tools are surfaced with "Approve this action in Claude Code's terminal." The agent has only Read/Edit/Write tools.
 3. **Codex isn't supported** (the host install is broken).
-4. **Unsigned preview.** Gatekeeper rejects the DMG app until you choose Control-click → Open. Without Developer ID credentials there's no notarized build.
+4. **Unsigned preview.** Gatekeeper rejects the DMG app until you choose System Settings → Privacy & Security → Open Anyway. Without Developer ID credentials there's no notarized build.
 5. **No XCUITest suite.** GUI coverage comes from the model-driven `--autodemo` plus frame review. Pointer, VoiceOver, Increase Contrast, full-screen/Spaces and external displays need the manual checks in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 6. **Media shows the app's panel, not the desktop.** Physical fit is evidenced numerically.
 7. The global shortcut can be changed in Settings → General. The rules and storage are unit-tested; recording new keys in the Settings window hasn't been tried by hand.
 8. Start at login builds and is off by default, but turning it on hasn't been tried on a real account.
-9. One repair runs at a time (by design in v1). P1/P2 features (terminal helper, OCR, CI import, parallel agents) aren't built.
+9. One repair runs at a time (by design in v1). P1/P2 features (terminal helper, OCR, parallel agents) aren't built.
 
 ## Release-readiness verdict
 **Development preview: ready for source builds and local evaluation with the offline DemoAgent.** **Not ready for a trusted public release.** That's blocked by (a) Developer ID signing and notarization, and (b) the manual hardware/accessibility checks listed above. The live provider path is now verified on the fixture.

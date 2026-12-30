@@ -19,7 +19,35 @@ Mark an item only with evidence (a command's output, a file, or a CI run link). 
 
 ## Unsigned preview (current path)
 - [ ] `./scripts/release.sh` without credentials → `dist/Patchbeam-<v>-arm64-unsigned-preview.dmg` + `.sha256`
-- [ ] Release notes say **unsigned, not notarized**, and give Control-click → Open instructions (never “disable Gatekeeper”)
+- [ ] Release notes say **unsigned, not notarized**, and give the Privacy & Security → Open Anyway steps (never “disable Gatekeeper”)
+
+## Releasing from GitHub Actions
+The `Release` workflow (`.github/workflows/release.yml`) builds the DMG and its checksum on GitHub.
+
+**Trial run.** On GitHub, open Actions → Release → Run workflow. It runs the tests and demos, then attaches the DMG and `.sha256` to the run as `release-dmg`. Nothing is published, and signing secrets aren't used.
+
+**Set up once.** In Settings → Environments, create an environment named `release` before pushing the first tag (otherwise GitHub creates it with no protection). Add yourself as a required reviewer, and limit it to tags matching `v*`.
+
+**Secrets (only for a signed release).** Add all six to the `release` environment, or none of them. With some but not all, the run fails.
+
+| Secret | What goes in it |
+| --- | --- |
+| `DEVELOPER_ID_CERTIFICATE_P12` | Your Developer ID Application certificate and private key, exported as `.p12`, then base64 (`base64 -i cert.p12 \| pbcopy`) |
+| `DEVELOPER_ID_CERTIFICATE_PASSWORD` | The password you set when exporting the `.p12` (not empty) |
+| `DEVELOPER_ID_APPLICATION` | The certificate's full name, e.g. `Developer ID Application: Name (TEAMID)` |
+| `NOTARY_APPLE_ID` | The Apple ID used for notarizing |
+| `NOTARY_TEAM_ID` | Your 10-character team ID |
+| `NOTARY_APP_PASSWORD` | An app-specific password for that Apple ID |
+
+**Before the first signed release,** change the About tab in Settings, which always says "unsigned development preview".
+
+**Publish.**
+1. Set `VERSION` and `CHANGELOG.md`, and merge to `main`.
+2. Tag that commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`. The tag must be `v` plus `VERSION`, optionally with a suffix such as `v0.1.0-preview`.
+3. Approve the run if the environment asks.
+4. The run saves a **draft** release. Under Releases, download the DMG, try it, edit the notes, then click Publish.
+
+Without secrets the draft is an unsigned preview marked as a pre-release. The workflow never replaces an existing release; to redo one, delete the draft first and re-run the job.
 
 ## Hardware and environment checks (manual)
 - [ ] Notched MacBook (Air and/or Pro): dormant island flush with the camera housing, nothing under the cutout

@@ -2,6 +2,7 @@
 
 ## Trust model
 - **Pasted logs are untrusted.** They can contain secrets, prompt injection, escape sequences or huge payloads. Patchbeam strips ANSI/OSC/C1/bidi controls, caps size (keeping head and tail), flags likely secrets for one-click redaction, and passes the text to the agent inside a fenced `<diagnostic>` block marked as untrusted data.
+- **CI logs are untrusted too.** **From CI…** runs your own `gh`, only for a link you pasted and only when you press Fetch. Only `https://github.com/…/actions/runs/…` links are accepted, and each part is validated before it goes into a fixed argv (no shell, prompts off, timeout, capped output). The result gets the same stripping, trimming and secret flagging as a pasted log, and never starts a repair by itself.
 - **Repositories are untrusted.** Every Git call passes `-c core.hooksPath=/dev/null -c core.fsmonitor=false` (plus `--no-ext-diff --no-textconv` for diffs), so no repository-controlled code runs during inspection, worktree creation, diffing or apply.
 - **Check commands run repository code.** The user must approve the exact argv. Approval is cleared whenever the command changes. It runs without a shell, in the worktree, with a minimal environment, a timeout and capped output.
 - **A worktree is not a sandbox.** It isolates Git checkout state only. The agent's own runtime (Claude Code) can read other files or use the network under its own policy. Patchbeam narrows that policy (`--tools Read,Edit,Write`, `--restricted`, no MCP, no settings sources) but can't enforce it.

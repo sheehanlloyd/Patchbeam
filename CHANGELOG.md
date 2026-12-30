@@ -9,6 +9,15 @@
 - A notice when the agent has sent nothing for three minutes.
 - Increase Contrast support, following macOS or switched on for Patchbeam alone.
 - Live Claude Code recording and measured results in the README; the demo was recorded again.
+- Start a repair from the link to a failed GitHub Actions run, using your own `gh`.
+- Export a repair's evidence as Markdown or JSON, and export app details for bug reports.
+- Choose your project in the welcome guide.
+- Open in Editor goes to the first changed line in Cursor, VS Code and Zed.
+- A release workflow that builds the DMG on GitHub and saves a draft release.
+
+### Fixed
+- Approval for one repository's check command no longer carries over when you switch to another repository.
+- The steps for opening the unsigned app now match macOS 15.
 
 ## 0.1.0 — unreleased development preview (2026-11-12)
 

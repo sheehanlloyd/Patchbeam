@@ -30,6 +30,8 @@ struct IntakeState {
     var runBaseline = true
     var showAdvanced = false
     var isDemo = false
+    /// Non-nil while the "From CI…" link field is open.
+    var ciImport: CIImportState?
 
     var draft: DiagnosticDraft? { try? DiagnosticIntake.fromText(diagnostic, sourceName: sourceName) }
     var parsedCheck: Result<[String], PatchbeamError> {
@@ -77,8 +79,11 @@ final class AppModel {
     }
 
     @ObservationIgnored private(set) var orchestrator: RepairOrchestrator?
+    @ObservationIgnored var ciImportTask: Task<Void, Never>?
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     let paths = AppPaths.standard()
+    /// The user's own repository while the demo stands in for it; the next empty intake restores it.
+    @ObservationIgnored private var repoBeforeDemo: URL?
 
     var selected: Capsule? {
         if let selectedID, let c = capsules.first(where: { $0.id == selectedID }) { return c }
@@ -194,6 +199,7 @@ final class AppModel {
     func escape() {
         if pendingConfirmation != nil { pendingConfirmation = nil; return }
         if message != nil { message = nil; return }
+        if presentation == .intake && intake.ciImport != nil { cancelCIImport(); return }
         if presentation == .intake && !capsules.isEmpty { presentation = .expanded; return }
         collapse()
     }
@@ -210,8 +216,13 @@ final class AppModel {
             intake.diagnostic = text
             intake.sourceName = sourceName
         }
-        if intake.repo == nil, let recent = recentProjects.first {
-            Task { await chooseRepository(URL(fileURLWithPath: recent.canonicalRoot), recipe: recent.recipe) }
+        if intake.repo == nil {
+            if let url = repoBeforeDemo {
+                repoBeforeDemo = nil
+                Task { await chooseRepository(url) }
+            } else if let recent = recentProjects.first {
+                Task { await chooseRepository(URL(fileURLWithPath: recent.canonicalRoot), recipe: recent.recipe) }
+            }
         }
         open(.intake)
     }
@@ -242,6 +253,12 @@ final class AppModel {
         guard let o = orchestrator else { return }
         do {
             let snap = try await o.inspect(url)
+            // A command (and its approval) belongs to the repository it was chosen for.
+            if let previous = intake.repo, previous.root != snap.root {
+                intake.checkCommand = ""
+                intake.checkApproved = false
+                intake.approvedCommand = nil
+            }
             intake.repo = snap
             intake.repoError = snap.head == nil ? "This repository has no commits yet, so there's no base to repair from." : nil
             var known = recipe
@@ -264,7 +281,8 @@ final class AppModel {
         }
     }
 
-    func pickRepository() {
+    /// - Parameter fromWelcome: the welcome window keeps focus instead of the notch panel.
+    func pickRepository(fromWelcome: Bool = false) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -273,9 +291,15 @@ final class AppModel {
         panel.message = "Choose the Git repository to repair. Patchbeam only reads it and creates a separate worktree."
         NSApp.activate()
         if panel.runModal() == .OK, let url = panel.url {
+            // Don't attach the user's repository to the demo's traceback and check.
+            if fromWelcome && intake.isDemo {
+                intake = IntakeState()
+                repoBeforeDemo = nil
+                if providers[ClaudeCodeAdapter.id]?.isReady == true { intake.providerID = ClaudeCodeAdapter.id }
+            }
             Task { await chooseRepository(url) }
         }
-        onRequestKeyFocus?()
+        if !fromWelcome { onRequestKeyFocus?() }
     }
 
     func pickLogFile() {
@@ -334,6 +358,7 @@ final class AppModel {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
             let name = "broken-python-\(Int(Date().timeIntervalSince1970))"
             let repo = try await FixtureLibrary.makeBrokenPythonRepo(in: parent, repoName: name, git: o.git)
+            if !intake.isDemo, let own = intake.repo?.root { repoBeforeDemo = own }
             intake = IntakeState()
             intake.isDemo = true
             intake.diagnostic = FixtureLibrary.sampleTraceback
@@ -418,7 +443,12 @@ final class AppModel {
         guard let wt = c.worktreePath, FileManager.default.fileExists(atPath: wt) else {
             show("The repair worktree no longer exists.", nil, error: true); return
         }
-        EditorLauncher.open(URL(fileURLWithPath: wt), files: c.patch?.changedFiles.map(\.path) ?? [])
+        let patch = c.patch
+        Task {
+            // The stored diff can be large, so it is read off the main actor.
+            let targets = await Task.detached { patch.map { EditorTarget.targets(for: $0) } ?? [] }.value
+            await EditorLauncher.open(URL(fileURLWithPath: wt, isDirectory: true), targets: targets)
+        }
     }
 
     func revealInFinder(_ c: Capsule) {
@@ -491,15 +521,34 @@ enum EditorLauncher {
     }
 
     @MainActor
-    static func open(_ folder: URL, files: [String]) {
+    static func open(_ folder: URL, targets: [EditorTarget]) async {
         let preferred = UserDefaults.standard.string(forKey: "editorBundleID")
         let app = preferred.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) } ?? installed().first?.url
         guard let app else {
             NSWorkspace.shared.activateFileViewerSelecting([folder])
             return
         }
-        let urls = [folder] + files.prefix(5).map { folder.appendingPathComponent($0) }
-        let config = NSWorkspace.OpenConfiguration()
-        NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: config)
+        let files = Array(EditorTarget.contained(targets, in: folder).prefix(5))
+        if await openAtLines(folder, files: files, app: app) { return }
+        let urls = [folder] + files.map { folder.appendingPathComponent($0.path) }
+        _ = try? await NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// Uses the editor's own command-line tool. False means the caller should open the files the plain way.
+    @MainActor
+    private static func openAtLines(_ folder: URL, files: [EditorTarget], app: URL) async -> Bool {
+        guard files.contains(where: { $0.line != nil }),
+              let editor = Bundle(url: app)?.bundleIdentifier.flatMap(EditorCommandLine.init(bundleID:)) else { return false }
+        let cli = editor.executable(inApp: app)
+        guard FileManager.default.isExecutableFile(atPath: cli.path) else { return false }
+        do {
+            // Launch the app normally first, so it doesn't start with the tool's minimal environment.
+            _ = try await NSWorkspace.shared.open([folder], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+            let spec = ProcessSpec(executable: cli, arguments: editor.arguments(folder: folder, targets: files),
+                                   workingDirectory: folder, environment: MinimalEnvironment.make(), timeout: .seconds(20))
+            return try await ProcessRunner().run(spec).succeeded
+        } catch {
+            return false
+        }
     }
 }

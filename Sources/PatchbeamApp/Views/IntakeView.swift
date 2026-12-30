@@ -4,6 +4,7 @@ import SwiftUI
 struct IntakeView: View {
     @Bindable var model: AppModel
     @FocusState private var diagnosticFocused: Bool
+    @FocusState private var ciLinkFocused: Bool
 
     private var draft: DiagnosticDraft? { model.intake.draft }
 
@@ -77,29 +78,88 @@ struct IntakeView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .frame(height: 118)
+            .frame(height: editorHeight)
             .background(RoundedRectangle(cornerRadius: 10).fill(Theme.background))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(diagnosticFocused ? Theme.accent.opacity(0.6) : Theme.separator, lineWidth: 0.75))
-            HStack(spacing: 8) {
-                Button("Paste") { model.pasteFromClipboard() }.buttonStyle(PanelButtonStyle(kind: .quiet)).keyboardShortcut("v", modifiers: [.command, .shift])
-                Button("Choose Log…") { model.pickLogFile() }.buttonStyle(PanelButtonStyle(kind: .quiet))
-                Spacer()
-                if let d = draft {
-                    Text("\(d.lineCount) lines · \(ByteCountFormatter.string(fromByteCount: Int64(d.byteCount), countStyle: .file))\(d.truncated ? " · trimmed" : "")")
-                        .font(Theme.mono(10.5)).foregroundStyle(Theme.textSubdued)
-                    if !d.findings.isEmpty {
-                        Button {
-                            model.redactDiagnostic()
-                        } label: {
-                            Label("\(d.findings.count) possible secret\(d.findings.count == 1 ? "" : "s") — Redact", systemImage: "eye.slash")
+            if let ci = model.intake.ciImport {
+                ciImportRow(ci)
+            } else {
+                HStack(spacing: 8) {
+                    Button("Paste") { model.pasteFromClipboard() }.buttonStyle(PanelButtonStyle(kind: .quiet)).keyboardShortcut("v", modifiers: [.command, .shift])
+                    Button("Choose Log…") { model.pickLogFile() }.buttonStyle(PanelButtonStyle(kind: .quiet))
+                    Button("From CI…") { model.openCIImport() }.buttonStyle(PanelButtonStyle(kind: .quiet))
+                        .help("Fetch the failed log of a GitHub Actions run with your own GitHub CLI")
+                        .accessibilityLabel("Import a log from a GitHub Actions link")
+                    Spacer()
+                    if let d = draft {
+                        // With a secret button showing, the size may not fit beside it.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { sizeLabel(d); redactButton(d) }
+                            redactButton(d)
                         }
-                        .buttonStyle(PanelButtonStyle(kind: .destructive))
-                        .help("Local pattern match: \(Set(d.findings).sorted().joined(separator: ", ")). The scanner can miss things.")
                     }
                 }
+                .font(.system(size: 11))
+            }
+        }
+    }
+
+    /// Gives up some height to the link field's extra rows so the panel doesn't overflow.
+    private var editorHeight: CGFloat {
+        guard let ci = model.intake.ciImport else { return 118 }
+        return 118 - (ci.problem == nil ? 0 : 40) - (draft?.findings.isEmpty ?? true ? 0 : 30)
+    }
+
+    private func sizeLabel(_ d: DiagnosticDraft) -> some View {
+        Text("\(d.lineCount) lines · \(ByteCountFormatter.string(fromByteCount: Int64(d.byteCount), countStyle: .file))\(d.truncated ? " · trimmed" : "")")
+            .font(Theme.mono(10.5)).foregroundStyle(Theme.textSubdued).lineLimit(1).fixedSize()
+    }
+
+    @ViewBuilder private func redactButton(_ d: DiagnosticDraft) -> some View {
+        if !d.findings.isEmpty {
+            Button {
+                model.redactDiagnostic()
+            } label: {
+                Label("\(d.findings.count) possible secret\(d.findings.count == 1 ? "" : "s") — Redact", systemImage: "eye.slash")
+                    .lineLimit(1).fixedSize()
+            }
+            .buttonStyle(PanelButtonStyle(kind: .destructive))
+            .help("Local pattern match: \(Set(d.findings).sorted().joined(separator: ", ")). The scanner can miss things.")
+        }
+    }
+
+    private func ciImportRow(_ ci: CIImportState) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                TextField("GitHub Actions run or job link", text: Binding(
+                    get: { model.intake.ciImport?.link ?? "" },
+                    set: { model.intake.ciImport?.link = $0 }))
+                    .textFieldStyle(.roundedBorder).font(Theme.mono(11))
+                    .focused($ciLinkFocused)
+                    .disabled(ci.isFetching)
+                    .onSubmit { model.fetchCILog() }
+                    .accessibilityLabel("GitHub Actions run or job link")
+                if ci.isFetching {
+                    ProgressView().controlSize(.small).accessibilityLabel("Fetching log")
+                } else {
+                    Button("Fetch") { model.fetchCILog() }.buttonStyle(PanelButtonStyle())
+                        .disabled(ci.link.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .help("Runs `gh` to read the failed log. Nothing is fetched before you press this.")
+                }
+                Button("Cancel") { model.cancelCIImport() }.buttonStyle(PanelButtonStyle(kind: .quiet))
             }
             .font(.system(size: 11))
+            if let problem = ci.problem {
+                Label(problem, systemImage: "xmark.octagon")
+                    .font(.system(size: 11)).foregroundStyle(Theme.failed)
+                    .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    .help(problem).textSelection(.enabled)
+            }
+            // Start Repair still works while this is open, so the warning has to stay visible.
+            if let d = draft { redactButton(d).font(.system(size: 11)) }
         }
+        .onAppear { ciLinkFocused = true }
+        .onExitCommand { model.cancelCIImport() }
     }
 
     private var repositoryRow: some View {

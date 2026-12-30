@@ -13,7 +13,7 @@ struct SettingsView: View {
             AgentSettings(model: model).tabItem { Label("Agents", systemImage: "cpu") }
             ProjectSettings(model: model).tabItem { Label("Projects", systemImage: "folder") }
             PrivacySettings(model: model).tabItem { Label("Privacy", systemImage: "hand.raised") }
-            AboutSettings().tabItem { Label("About", systemImage: "info.circle") }
+            AboutSettings(model: model).tabItem { Label("About", systemImage: "info.circle") }
         }
         .frame(width: 560, height: 400)
         .padding()
@@ -218,6 +218,8 @@ private struct PrivacySettings: View {
 }
 
 private struct AboutSettings: View {
+    var model: AppModel
+
     var body: some View {
         VStack(spacing: 10) {
             PatchbeamGlyph(size: 44)
@@ -227,6 +229,7 @@ private struct AboutSettings: View {
                 .font(.caption).foregroundStyle(.secondary)
             Link("Source on GitHub", destination: URL(string: "https://github.com/sheehanlloyd/Patchbeam")!)
             Link("Check GitHub Releases", destination: URL(string: "https://github.com/sheehanlloyd/Patchbeam/releases")!)
+            Button("Export Diagnostics…") { model.exportDiagnostics() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

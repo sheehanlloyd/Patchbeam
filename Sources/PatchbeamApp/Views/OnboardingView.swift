@@ -2,13 +2,13 @@ import AppKit
 import PatchbeamCore
 import SwiftUI
 
-/// First run: Welcome → layout preview → providers (no secrets read) → how proof works → try demo.
+/// First run: Welcome → layout preview → providers (no secrets read) → your project (optional) → how proof works → try demo.
 /// No account, telemetry, or macOS privacy permission is requested at any step.
 struct OnboardingView: View {
     var model: AppModel
     var finish: () -> Void
     @State private var step = 0
-    private let steps = ["Welcome", "Your notch", "Agents", "Proof", "Try it"]
+    private let steps = ["Welcome", "Your notch", "Agents", "Your project", "Proof", "Try it"]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -23,7 +23,8 @@ struct OnboardingView: View {
                 case 0: welcome
                 case 1: layout
                 case 2: agents
-                case 3: proof
+                case 3: project
+                case 4: proof
                 default: tryIt
                 }
             }
@@ -100,6 +101,29 @@ struct OnboardingView: View {
                 }
             }
             Button("Re-check") { Task { await model.refreshProviders() } }.buttonStyle(PanelButtonStyle())
+        }
+    }
+
+    private var project: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Your project").font(.title2.weight(.semibold))
+            Text("Optional. Choose the Git repository you want to repair and it will be filled in for your first repair. Patchbeam only reads it; you can also choose later.")
+                .foregroundStyle(Theme.textSecondary)
+            // The demo's fixture repository isn't the user's project.
+            let repo = model.intake.isDemo ? nil : model.intake.repo
+            if let repo, repo.head != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(repo.displayName).font(.system(size: 13, weight: .semibold))
+                    Text("\(repo.branch ?? "detached") @ \(repo.shortHead)").font(Theme.mono(11)).foregroundStyle(Theme.textSecondary)
+                }
+                .help(repo.root.path)
+                .accessibilityElement(children: .combine)
+            }
+            if !model.intake.isDemo, let err = model.startupError ?? model.intake.repoError {
+                Label(err, systemImage: "xmark.octagon").font(.system(size: 12)).foregroundStyle(Theme.failed)
+            }
+            Button(repo == nil ? "Choose Repository…" : "Choose Another…") { model.pickRepository(fromWelcome: true) }
+                .buttonStyle(PanelButtonStyle())
         }
     }
 
