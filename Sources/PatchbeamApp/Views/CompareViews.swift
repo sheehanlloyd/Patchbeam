@@ -20,7 +20,7 @@ struct AttemptSwitcher: View {
                         .accessibilityLabel("Compare both attempts side by side")
                 }
                 if capsule.otherAttemptApplied == true {
-                    Label("The other attempt was applied, so this one can't be.", systemImage: "nosign")
+                    Label("Can't be applied: the other attempt was, or may have been.", systemImage: "nosign")
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
@@ -107,7 +107,7 @@ struct ComparisonWindowView: View {
                 }
                 .font(.system(size: 11.5))
                 if c.otherAttemptApplied == true {
-                    Label("The other attempt was applied, so this one can't be.", systemImage: "nosign")
+                    Label("Can't be applied: the other attempt was, or may have been.", systemImage: "nosign")
                         .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
                 }
                 ChangesView(model: model, capsule: c)

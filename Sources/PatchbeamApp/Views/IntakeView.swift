@@ -141,12 +141,12 @@ struct IntakeView: View {
     /// Gives up some height to the rows that come and go, so the panel doesn't overflow.
     private var editorHeight: CGFloat {
         var height: CGFloat = 118
-        if model.intake.showAdvanced { height -= 46 }
+        if model.intake.showAdvanced { height -= 54 }
         if readFromScreen { height -= 20 }
         if model.intake.screenText?.problem != nil { height -= 34 }
         if model.intake.ciImport?.problem != nil { height -= 40 }
         if !(draft?.findings.isEmpty ?? true) { height -= 30 }
-        return max(height, 36)
+        return max(height, 34)
     }
 
     private var readFromScreen: Bool {
@@ -315,10 +315,10 @@ struct IntakeView: View {
     /// Said before starting, because a second attempt isn't free.
     private var compareCost: String {
         if model.intake.providerID == DemoAgentAdapter.id {
-            return "Runs the scripted demo twice from the same commit. No model is used, so both are likely to match."
+            return "Runs the scripted demo twice. No model is used, so both will likely match."
         }
         let budget = UserDefaults.standard.object(forKey: "budgetUSD") as? Double ?? 1.0
-        return "Uses two agent runs from the same commit. The \(budget.formatted(.currency(code: "USD"))) budget applies to each attempt, so up to twice that."
+        return "Two agent runs. Each may use up to your \(budget.formatted(.currency(code: "USD"))) budget."
     }
 
     private var disclosure: some View {
@@ -326,8 +326,7 @@ struct IntakeView: View {
         let text = provider?.isScripted == true
             ? "Fix in a separate worktree with the scripted DemoAgent: no model is contacted and nothing leaves this Mac."
             : "Fix in a separate worktree. \(provider?.displayName ?? "The agent") receives the text above and can read and edit files in that worktree under its own account and policy. A worktree isn't a sandbox. Nothing touches your branch until you click Apply."
-        let twice = model.intake.compare ? "Two attempts, so two runs. " : ""
-        return Label(twice + text, systemImage: "shield.lefthalf.filled")
+        return Label(text, systemImage: "shield.lefthalf.filled")
             .font(.system(size: 10.5)).foregroundStyle(Theme.textSubdued)
             .fixedSize(horizontal: false, vertical: true)
     }

@@ -189,7 +189,8 @@ struct ApprovalCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("\(capsule.attemptName.map { "\($0): " } ?? "")\(approval.requester) is asking to run a command", systemImage: "hand.raised").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.warning)
+            Label("\(capsule.attemptName.map { "\($0): " } ?? "")\(approval.requester) asks to run a command", systemImage: "hand.raised").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.warning)
+                .lineLimit(1).minimumScaleFactor(0.85)
             if let cmd = approval.command {
                 Text("$ \(cmd)").font(Theme.mono(11.5)).foregroundStyle(Theme.text).textSelection(.enabled)
             }
