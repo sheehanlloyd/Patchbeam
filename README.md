@@ -231,6 +231,6 @@ CI runs the same commands on `macos-15` for every push and PR. Problems? See [do
 
 ## Contributing, security, license
 
-[CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) · [MIT License](LICENSE) · Quality status: [docs/QUALITY_REPORT.md](docs/QUALITY_REPORT.md)
+[CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) · [MIT License](LICENSE) · [Roadmap](docs/ROADMAP.md) · Quality status: [docs/QUALITY_REPORT.md](docs/QUALITY_REPORT.md)
 
 Patchbeam is an independent project. Claude Code is a product of Anthropic and is used here only through its documented CLI.
