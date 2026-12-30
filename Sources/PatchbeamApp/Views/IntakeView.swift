@@ -32,6 +32,11 @@ struct IntakeView: View {
                         .textFieldStyle(.roundedBorder).font(.system(size: 11.5))
                     Toggle("Run the check on the untouched base first (red-before proof)", isOn: $model.intake.runBaseline)
                         .font(.system(size: 11.5)).toggleStyle(.checkbox)
+                    Toggle("Compare two attempts", isOn: $model.intake.compare)
+                        .font(.system(size: 11.5)).toggleStyle(.checkbox)
+                        .accessibilityHint(compareCost)
+                    Text(compareCost).font(.system(size: 10.5)).foregroundStyle(model.intake.compare ? Theme.warning : Theme.textSubdued)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 4)
             } label: {
@@ -50,14 +55,14 @@ struct IntakeView: View {
                     if model.queue.wouldQueue {
                         Label(model.isBusy ? "Adding…" : "Add to Queue", systemImage: "text.badge.plus")
                     } else {
-                        Label(model.isBusy ? "Starting…" : "Start Repair", systemImage: "play.fill")
+                        Label(model.isBusy ? "Starting…" : model.intake.compare ? "Start Two Attempts" : "Start Repair", systemImage: "play.fill")
                     }
                 }
                 .buttonStyle(PanelButtonStyle(kind: .primary))
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!model.canStart)
                 .opacity(model.canStart ? 1 : 0.45)
-                .accessibilityLabel(model.queue.wouldQueue ? "Add repair to the queue" : "Start repair in a separate worktree")
+                .accessibilityLabel(model.intake.compare ? (model.queue.wouldQueue ? "Add two attempts to the queue" : "Start two attempts in separate worktrees") : model.queue.wouldQueue ? "Add repair to the queue" : "Start repair in a separate worktree")
             }
         }
         .padding(.horizontal, 14)
@@ -136,6 +141,7 @@ struct IntakeView: View {
     /// Gives up some height to the rows that come and go, so the panel doesn't overflow.
     private var editorHeight: CGFloat {
         var height: CGFloat = 118
+        if model.intake.showAdvanced { height -= 46 }
         if readFromScreen { height -= 20 }
         if model.intake.screenText?.problem != nil { height -= 34 }
         if model.intake.ciImport?.problem != nil { height -= 40 }
@@ -306,12 +312,22 @@ struct IntakeView: View {
         }
     }
 
+    /// Said before starting, because a second attempt isn't free.
+    private var compareCost: String {
+        if model.intake.providerID == DemoAgentAdapter.id {
+            return "Runs the scripted demo twice from the same commit. No model is used, so both are likely to match."
+        }
+        let budget = UserDefaults.standard.object(forKey: "budgetUSD") as? Double ?? 1.0
+        return "Uses two agent runs from the same commit. The \(budget.formatted(.currency(code: "USD"))) budget applies to each attempt, so up to twice that."
+    }
+
     private var disclosure: some View {
         let provider = model.descriptors.first { $0.id == model.intake.providerID }
         let text = provider?.isScripted == true
             ? "Fix in a separate worktree with the scripted DemoAgent: no model is contacted and nothing leaves this Mac."
             : "Fix in a separate worktree. \(provider?.displayName ?? "The agent") receives the text above and can read and edit files in that worktree under its own account and policy. A worktree isn't a sandbox. Nothing touches your branch until you click Apply."
-        return Label(text, systemImage: "shield.lefthalf.filled")
+        let twice = model.intake.compare ? "Two attempts, so two runs. " : ""
+        return Label(twice + text, systemImage: "shield.lefthalf.filled")
             .font(.system(size: 10.5)).foregroundStyle(Theme.textSubdued)
             .fixedSize(horizontal: false, vertical: true)
     }

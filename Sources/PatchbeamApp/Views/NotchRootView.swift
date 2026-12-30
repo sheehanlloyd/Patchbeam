@@ -159,7 +159,7 @@ struct GlanceView: View {
                 VStack(spacing: 6) {
                     HStack(spacing: 8) {
                         Image(systemName: style.symbol).foregroundStyle(style.color).font(.system(size: 12, weight: .semibold))
-                        Text(c.repoDisplayName).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(c.repoDisplayName + (c.attemptName.map { " · \($0)" } ?? "")).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                         Spacer(minLength: 6)
                         Text(c.statusLabel).font(.system(size: 12)).foregroundStyle(style.color).lineLimit(1).fixedSize()
                     }

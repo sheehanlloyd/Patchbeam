@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let hotKey = GlobalHotKey()
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
+    private var comparisonWindow: NSWindow?
     private var hideItem: NSMenuItem?
     private var approvalItem: NSMenuItem?
     private var helperServer: IPCServer?
@@ -151,6 +152,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Only ever opened by the user's click or shortcut.
+    func showComparison(_ comparisonID: UUID) {
+        let window: NSWindow
+        if let existing = comparisonWindow {
+            window = existing
+        } else {
+            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 620),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            window.title = "Compare Two Attempts"
+            window.isReleasedWhenClosed = false
+            window.center()
+            comparisonWindow = window
+        }
+        let size = window.contentRect(forFrameRect: window.frame).size
+        window.contentViewController = NSHostingController(rootView: ComparisonWindowView(model: model, comparisonID: comparisonID) { [weak window] in window?.close() })
+        window.setContentSize(size)
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
     }
 
     func showOnboarding() {

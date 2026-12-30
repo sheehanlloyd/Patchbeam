@@ -29,6 +29,8 @@ struct IntakeState {
     var goal = ""
     var runBaseline = true
     var showAdvanced = false
+    /// Two attempts at once. Off for every new repair and never saved.
+    var compare = false
     var isDemo = false
     /// Non-nil while the "From CI…" link field is open.
     var ciImport: CIImportState?
@@ -236,6 +238,7 @@ final class AppModel {
             intake.diagnostic = text
             intake.sourceName = sourceName
         }
+        intake.compare = false
         if intake.repo == nil {
             if let url = repoBeforeDemo {
                 repoBeforeDemo = nil
@@ -355,8 +358,14 @@ final class AppModel {
             let draft = RepairDraft(diagnostic: intake.diagnostic, userGoal: intake.goal.isEmpty ? nil : intake.goal, repoRoot: repo.root,
                                     providerID: intake.providerID, recipe: recipe, runBaseline: intake.runBaseline,
                                     budgetUSD: UserDefaults.standard.object(forKey: "budgetUSD") as? Double ?? 1.0)
-            let (c, outcome) = try await o.submit(draft)
-            show(c, outcome)
+            if intake.compare {
+                let pair = try await o.submitPair(draft)
+                if !capsules.contains(where: { $0.id == pair.b.id }) { capsules.insert(pair.b, at: 0) }
+                show(pair.a, pair.outcome)
+            } else {
+                let (c, outcome) = try await o.submit(draft)
+                show(c, outcome)
+            }
             presentation = .expanded
             recentProjects = (try? await o.recentProjects()) ?? recentProjects
             intake = IntakeState(providerID: intake.providerID)
@@ -483,6 +492,7 @@ final class AppModel {
             "- Status: \(c.statusLabel)",
         ]
         if let p = c.patch { lines.append("- Patch: \(p.statsLine) — \(p.changedFiles.map(\.path).joined(separator: ", "))") }
+        if let note = c.comparisonNote { lines.append("- Comparison: \(note)") }
         if let baseline { lines.append("- Before: `\(baseline.argv.joined(separator: " "))` → \(baseline.headline)") }
         if let proof { lines.append("- After: `\(proof.argv.joined(separator: " "))` → \(proof.headline)\(proof.parsed.map { " (\($0.line))" } ?? "")") }
         for w in c.warnings { lines.append("- ⚠︎ \(w)") }

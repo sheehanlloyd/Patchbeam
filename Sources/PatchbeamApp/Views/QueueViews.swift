@@ -6,11 +6,13 @@ struct AttentionRow: View {
     var model: AppModel
 
     var body: some View {
-        if let c = model.attentionCapsule, c.id != model.selected?.id {
+        // The other attempt of the selected comparison already shows its status in the switcher.
+        if let c = model.attentionCapsule, c.id != model.selected?.id,
+           c.comparisonID == nil || c.comparisonID != model.selected?.comparisonID {
             let style = StatusStyle(c.status)
             HStack(spacing: 6) {
                 Image(systemName: style.symbol).foregroundStyle(style.color)
-                Text("\(style.label): \(c.repoDisplayName) — \(c.title)")
+                Text("\(style.label): \(c.attemptName.map { "\($0), " } ?? "")\(c.repoDisplayName) — \(c.title)")
                     .foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 Button("Show") { model.select(c.id) }.buttonStyle(PanelButtonStyle(kind: .quiet))
@@ -71,11 +73,11 @@ struct QueueList: View {
     private func row(_ c: Capsule, position: Int, count: Int) -> some View {
         HStack(spacing: 6) {
             Button { model.select(c.id) } label: {
-                Text("\(position). \(c.repoDisplayName) — \(c.title)").lineLimit(1).truncationMode(.middle)
+                Text("\(position). \(c.comparisonID == nil ? "" : "Two attempts · ")\(c.repoDisplayName) — \(c.title)").lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(Theme.text)
-            .accessibilityLabel("Waiting, number \(position): \(c.title) in \(c.repoDisplayName)")
+            .accessibilityLabel("Waiting, number \(position): \(c.comparisonID == nil ? "" : "two attempts at ")\(c.title) in \(c.repoDisplayName)")
             Button { model.moveWaiting(c, by: -1) } label: { Image(systemName: "arrow.up") }
                 .disabled(position == 1).help("Move up").accessibilityLabel("Move \(c.title) up")
             Button { model.moveWaiting(c, by: 1) } label: { Image(systemName: "arrow.down") }

@@ -12,7 +12,9 @@ struct CockpitView: View {
             AttentionRow(model: model)
             QueueList(model: model)
             if let c = model.selected {
-                FocusCard(model: model, capsule: c)
+                AttemptSwitcher(model: model, capsule: c)
+                // With the switcher and an approval card, the live rail has to give up its room.
+                FocusCard(model: model, capsule: c, compact: c.comparisonID != nil && c.status == .awaitingApproval)
                 if let approval = c.pendingApproval, c.status == .awaitingApproval {
                     ApprovalCard(model: model, capsule: c, approval: approval)
                 }
@@ -69,7 +71,7 @@ struct CockpitHeader: View {
             if let c = model.selected {
                 Menu {
                     ForEach(model.capsules.prefix(15)) { cap in
-                        Button("\(cap.repoDisplayName) — \(cap.title) (\(cap.statusLabel))") { model.select(cap.id) }
+                        Button("\(cap.repoDisplayName) — \(cap.title)\(cap.attemptName.map { ", \($0.lowercased())" } ?? "") (\(cap.statusLabel))") { model.select(cap.id) }
                     }
                 } label: {
                     Chip(text: c.repoDisplayName, symbol: "folder", tint: Theme.textSecondary)
@@ -95,6 +97,7 @@ struct CockpitHeader: View {
 struct FocusCard: View {
     var model: AppModel
     var capsule: Capsule
+    var compact = false
     @State private var showIsolation = false
 
     var body: some View {
@@ -121,7 +124,7 @@ struct FocusCard: View {
                 Text("Waiting its turn. Nothing has been created for it yet.")
                     .font(.system(size: 11.5)).foregroundStyle(Theme.textSecondary)
             }
-            if style.isLive || capsule.status == .awaitingApproval {
+            if !compact && (style.isLive || capsule.status == .awaitingApproval) {
                 BeamRail(phase: lastEvent?.phase, live: style.isLive, color: style.color)
                 if let lastEvent { Text(lastEvent.summary).font(.system(size: 11.5)).foregroundStyle(Theme.text).lineLimit(1) }
                 if capsule.status == .running {
@@ -147,7 +150,7 @@ struct FocusCard: View {
                 }
                 Spacer(minLength: 0)
             }
-            ForEach(capsule.warnings.prefix(2), id: \.self) { w in
+            ForEach(capsule.warnings.prefix(compact ? 0 : 2), id: \.self) { w in
                 Label(w, systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(Theme.warning).lineLimit(2)
             }
             if let err = capsule.lastError, capsule.status == .failed {
@@ -182,9 +185,11 @@ struct ApprovalCard: View {
     var capsule: Capsule
     var approval: ApprovalRequest
 
+    private var forAttempt: String { capsule.attemptName.map { " for \($0.lowercased())" } ?? "" }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("\(approval.requester) is asking to run a command", systemImage: "hand.raised").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.warning)
+            Label("\(capsule.attemptName.map { "\($0): " } ?? "")\(approval.requester) is asking to run a command", systemImage: "hand.raised").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.warning)
             if let cmd = approval.command {
                 Text("$ \(cmd)").font(Theme.mono(11.5)).foregroundStyle(Theme.text).textSelection(.enabled)
             }
@@ -199,9 +204,9 @@ struct ApprovalCard: View {
                 Spacer()
                 if model.providers[capsule.providerID]?.capabilities.approve == true {
                     Button("Deny") { model.respond(capsule, .deny) }.buttonStyle(PanelButtonStyle(kind: .destructive))
-                        .accessibilityLabel("Deny request")
+                        .accessibilityLabel("Deny request\(forAttempt)")
                     Button("Allow Once") { model.respond(capsule, .allowOnce) }.buttonStyle(PanelButtonStyle(kind: .primary))
-                        .accessibilityLabel("Allow request once")
+                        .accessibilityLabel("Allow request once\(forAttempt)")
                 } else {
                     Text("Approve this action in \(capsule.providerDisplayName)'s terminal.").font(.system(size: 11)).foregroundStyle(Theme.warning)
                 }
@@ -227,13 +232,15 @@ struct ActionBar: View {
                     .buttonStyle(PanelButtonStyle(kind: .destructive)).keyboardShortcut(".", modifiers: .command)
                     .disabled(capsule.status == .cancelling).accessibilityLabel("Stop agent")
             case .ready where capsule.isWaiting:
-                Button("Remove from Queue") { model.removeWaiting(capsule) }.buttonStyle(PanelButtonStyle())
+                Button(capsule.comparisonID == nil ? "Remove from Queue" : "Remove Both from Queue") { model.removeWaiting(capsule) }.buttonStyle(PanelButtonStyle())
                 Button("New Repair") { model.beginIntake() }.buttonStyle(PanelButtonStyle(kind: .primary))
             case .reviewReadyVerified, .reviewReadyUnverified:
                 Button("Open in Editor") { model.openInEditor(capsule) }.buttonStyle(PanelButtonStyle())
                 Button(capsule.status == .reviewReadyVerified ? "Apply to My Branch…" : "Apply Unverified…") { model.requestApply(capsule) }
                     .buttonStyle(PanelButtonStyle(kind: .primary)).keyboardShortcut(.return, modifiers: .command)
-                    .accessibilityLabel("Apply patch")
+                    .accessibilityLabel("Apply patch\(capsule.attemptName.map { " from \($0.lowercased())" } ?? "")")
+                    .disabled(capsule.otherAttemptApplied == true)
+                    .opacity(capsule.otherAttemptApplied == true ? 0.45 : 1)
             case .reviewReadyFailed:
                 Button("Open in Editor") { model.openInEditor(capsule) }.buttonStyle(PanelButtonStyle())
                 if capsule.canRetry {
@@ -357,6 +364,9 @@ struct ConfirmationOverlay: View {
         switch p.kind {
         case .apply(let unverified):
             Text(unverified ? "Apply an unverified patch?" : "Apply this patch to your branch?").font(.system(size: 14, weight: .semibold))
+            if let name = c?.attemptName {
+                Text("This applies \(name.lowercased()). Only one of the two attempts can be applied.").font(.system(size: 12, weight: .medium))
+            }
             Text("Patchbeam will check that \(c?.repoDisplayName ?? "the repository") is still at \(c?.baseCommit.map { String($0.prefix(8)) } ?? "the base commit") and that the touched files have no uncommitted edits, then write \(c?.patch?.statsLine ?? "the patch") to your **working tree**. Nothing is staged, committed or pushed. If anything changed, it stops without overwriting.")
                 .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
             if unverified { Label("The selected checks did not prove this revision.", systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(Theme.warning) }
